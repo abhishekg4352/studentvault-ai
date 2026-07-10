@@ -151,8 +151,8 @@ function ensureObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function buildServerClient() {
-  const cookieStore = cookies();
+async function buildServerClient() {
+  const cookieStore = await cookies();
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -220,7 +220,7 @@ async function writeCachedOutput(params: {
         updated_at: new Date().toISOString(),
       },
       {
-        onConflict: "document_id,action",
+        onConflict: "document_id,user_id,action",
       }
     );
   } catch {

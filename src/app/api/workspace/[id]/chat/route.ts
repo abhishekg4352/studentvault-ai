@@ -121,6 +121,12 @@ export async function POST(
       }
     );
   }
+  if (document.userId !== user.id) {
+    return new Response(JSON.stringify({ error: "Forbidden" }), {
+      status: 403,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
 
   const provider = getProvider();
   const documentContext = buildDocumentContext(document);

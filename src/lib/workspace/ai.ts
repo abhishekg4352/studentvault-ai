@@ -151,8 +151,8 @@ function ensureObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function buildServerClient() {
-  const cookieStore = cookies();
+async function buildServerClient() {
+  const cookieStore = await cookies();
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -220,7 +220,7 @@ async function writeCachedOutput(params: {
         updated_at: new Date().toISOString(),
       },
       {
-        onConflict: "document_id,action",
+        onConflict: "document_id,user_id,action",
       }
     );
   } catch {
@@ -272,24 +272,22 @@ export async function generateSummary(
     action: "summary",
     regenerate,
     generate: async (d) => {
-      try {
-        const parsed = await runStructured(d, SUMMARY_USER_PROMPT);
-        const obj = ensureObject(parsed);
+      const parsed = await runStructured(d, SUMMARY_USER_PROMPT);
+      const obj = ensureObject(parsed);
 
-        const summary = typeof obj.summary === "string" ? obj.summary.trim() : "";
-        const keyConcepts = coerceStringArray(obj.keyConcepts).slice(0, 10);
-        const examTopics = coerceStringArray(obj.examTopics).slice(0, 7);
-        const practiceQuestions = coerceStringArray(obj.practiceQuestions).slice(0, 5);
+      const summary = typeof obj.summary === "string" ? obj.summary.trim() : "";
+      const keyConcepts = coerceStringArray(obj.keyConcepts).slice(0, 10);
+      const examTopics = coerceStringArray(obj.examTopics).slice(0, 7);
+      const practiceQuestions = coerceStringArray(obj.practiceQuestions).slice(0, 5);
 
-        return {
-          summary,
-          keyConcepts,
-          examTopics,
-          practiceQuestions,
-          truncated: d.truncated,
-          sourceChars: d.sourceChars,
-        };
-      } catch {
+      return {
+        summary,
+        keyConcepts,
+        examTopics,
+        practiceQuestions,
+        truncated: d.truncated,
+        sourceChars: d.sourceChars,
+      };
     },
   });
 }
@@ -305,26 +303,24 @@ export async function generateNotes(
     action: "notes",
     regenerate,
     generate: async (d) => {
-      try {
-        const parsed = await runStructured(d, NOTES_USER_PROMPT);
-        const obj = ensureObject(parsed);
+      const parsed = await runStructured(d, NOTES_USER_PROMPT);
+      const obj = ensureObject(parsed);
 
-        const rawSections = Array.isArray(obj.sections) ? obj.sections : [];
-        const sections = rawSections
-          .map((s) => {
-            if (!s || typeof s !== "object") return null;
-            const section = s as Record<string, unknown>;
-            const title =
-              typeof section.title === "string" ? section.title.trim() : "";
-            const bullets = coerceStringArray(section.bullets).slice(0, 7);
-            if (!title || bullets.length === 0) return null;
-            return { title, bullets };
-          })
-          .filter((s): s is { title: string; bullets: string[] } => s !== null)
-          .slice(0, 8);
+      const rawSections = Array.isArray(obj.sections) ? obj.sections : [];
+      const sections = rawSections
+        .map((s) => {
+          if (!s || typeof s !== "object") return null;
+          const section = s as Record<string, unknown>;
+          const title =
+            typeof section.title === "string" ? section.title.trim() : "";
+          const bullets = coerceStringArray(section.bullets).slice(0, 7);
+          if (!title || bullets.length === 0) return null;
+          return { title, bullets };
+        })
+        .filter((s): s is { title: string; bullets: string[] } => s !== null)
+        .slice(0, 8);
 
-        return { sections };
-      } catch {
+      return { sections };
     },
   });
 }
@@ -340,27 +336,25 @@ export async function generateQuestions(
     action: "questions",
     regenerate,
     generate: async (d) => {
-      try {
-        const parsed = await runStructured(d, QUESTIONS_USER_PROMPT);
-        const obj = ensureObject(parsed);
+      const parsed = await runStructured(d, QUESTIONS_USER_PROMPT);
+      const obj = ensureObject(parsed);
 
-        const rawQuestions = Array.isArray(obj.questions) ? obj.questions : [];
-        const questions = rawQuestions
-          .map((q) => {
-            if (!q || typeof q !== "object") return null;
-            const item = q as Record<string, unknown>;
-            const question =
-              typeof item.question === "string" ? item.question.trim() : "";
-            const answer = typeof item.answer === "string" ? item.answer.trim() : "";
-            if (!question || !answer) return null;
+      const rawQuestions = Array.isArray(obj.questions) ? obj.questions : [];
+      const questions = rawQuestions
+        .map((q) => {
+          if (!q || typeof q !== "object") return null;
+          const item = q as Record<string, unknown>;
+          const question =
+            typeof item.question === "string" ? item.question.trim() : "";
+          const answer = typeof item.answer === "string" ? item.answer.trim() : "";
+          if (!question || !answer) return null;
          
-            return { question, answer };
-          })
-          .filter((q): q is { question: string; answer: string } => q !== null)
-          .slice(0, 7);
+          return { question, answer };
+        })
+        .filter((q): q is { question: string; answer: string } => q !== null)
+        .slice(0, 7);
 
-        return { questions };
-      } catch {
+      return { questions };
     },
   });
 }
@@ -376,14 +370,13 @@ export async function generateFlashcards(
     action: "flashcards",
     regenerate,
     generate: async (d) => {
-      try {
-        const parsed = await runStructured(d, FLASHCARDS_USER_PROMPT);
-        const obj = ensureObject(parsed);
+      const parsed = await runStructured(d, FLASHCARDS_USER_PROMPT);
+      const obj = ensureObject(parsed);
 
-        const rawCards = Array.isArray(obj.cards) ? obj.cards : [];
-        const cards = rawCards
-          .map((c) => {
-            if (!c || typeof c !== "object") return null;
+      const rawCards = Array.isArray(obj.cards) ? obj.cards : [];
+      const cards = rawCards
+        .map((c) => {
+          if (!c || typeof c !== "object") return null;
             const item = c as Record<string, unknown>;
             const front =
               typeof item.front === "string" ? item.front.trim() : "";
@@ -395,7 +388,6 @@ export async function generateFlashcards(
           .slice(0, 10);
 
         return { cards };
-      } catch {
     },
   });
 }

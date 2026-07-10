@@ -24,7 +24,7 @@ create table if not exists public.workspace_outputs (
   model       text not null,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
-  constraint workspace_outputs_document_action_unique unique (document_id, action)
+  constraint workspace_outputs_document_action_unique unique (document_id, user_id, action)
 );
 
 -- ---------------------------------------------------------------------------

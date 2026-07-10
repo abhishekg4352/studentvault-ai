@@ -8,6 +8,7 @@ import type { LearningHubResult } from "@/lib/learning/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 interface RequestBody {
   regenerate?: boolean;
@@ -63,6 +64,7 @@ export async function POST(
 
   const document = await DocumentManager.shared.load(id);
   if (!document) return jsonError("Document not found", 404);
+  if (document.userId !== user.id) return jsonError("Forbidden", 403);
 
   try {
     const data: LearningHubResult = await buildLearningHub({
@@ -117,6 +119,7 @@ export async function GET(
 
   const document = await DocumentManager.shared.load(id);
   if (!document) return jsonError("Document not found", 404);
+  if (document.userId !== user.id) return jsonError("Forbidden", 403);
 
   const { getCachedLearningHub } = await import("@/lib/learning/engine");
   const cached = await getCachedLearningHub(document);

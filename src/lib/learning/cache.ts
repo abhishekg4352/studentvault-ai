@@ -95,7 +95,7 @@ export async function writeLearningCache(params: {
         model: params.model,
         updated_at: new Date().toISOString(),
       },
-      { onConflict: "document_id,action" }
+      { onConflict: "document_id,user_id,action" }
     );
   } catch {
     // Cache failures must never break a request.

@@ -9,6 +9,7 @@ import {
   generateQuestions,
   generateSummary,
 } from "@/lib/workspace/ai";
+import type { User } from "@supabase/supabase-js";
 import type {
   AiOutputActionError,
   AiOutputActionResponse,
@@ -52,7 +53,7 @@ function parseRequest(raw: unknown): ParsedRequest | null {
   return { action: obj.action, regenerate };
 }
 
-async function getAuthedUser(): Promise<{ ok: true; supabase: ReturnType<typeof createServerClient> } | { ok: false }> {
+async function getAuthedUser(): Promise<{ ok: true; supabase: ReturnType<typeof createServerClient>; user: User } | { ok: false }> {
   const cookieStore = await cookies();
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -80,7 +81,7 @@ async function getAuthedUser(): Promise<{ ok: true; supabase: ReturnType<typeof 
   } = await supabase.auth.getUser();
 
   if (!user) return { ok: false };
-  return { ok: true, supabase };
+  return { ok: true, supabase, user };
 }
 
 export async function POST(
@@ -116,6 +117,9 @@ export async function POST(
   const document = await DocumentManager.shared.load(id);
   if (!document) {
     return jsonErrorResponse("Workspace not found or access denied", 404);
+  }
+  if (document.userId !== auth.user.id) {
+    return jsonErrorResponse("Forbidden", 403);
   }
 
   try {
