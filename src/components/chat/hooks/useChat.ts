@@ -28,9 +28,12 @@ export function useChat(documentId?: string) {
     });
   }, []);
 
+  // + TUTOR: tracks whether to route to /tutor endpoint instead of /chat
+  const tutorModeRef = useRef(false);
+
   const send = useCallback(async (content: string) => {
     const userMsg: ChatMessage = { role: "user", content };
-    
+
     const currentMessages = messagesRef.current;
     const nextMessages = [...currentMessages, userMsg];
     messagesRef.current = nextMessages;
@@ -46,8 +49,11 @@ export function useChat(documentId?: string) {
     abortRef.current = controller;
 
     try {
+      // + TUTOR: route to /tutor when tutorMode is enabled, otherwise existing /chat
       const endpoint = documentId
-        ? `/api/workspace/${documentId}/chat`
+        ? tutorModeRef.current
+          ? `/api/workspace/${documentId}/tutor`
+          : `/api/workspace/${documentId}/chat`
         : "/api/chat";
 
       const res = await fetch(endpoint, {
@@ -141,5 +147,9 @@ export function useChat(documentId?: string) {
     error: state.error,
     send,
     stop,
+    // + TUTOR: opt-in flag for the AI Tutor endpoint
+    setTutorMode: (enabled: boolean) => {
+      tutorModeRef.current = enabled;
+    },
   };
 }

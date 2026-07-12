@@ -2,8 +2,6 @@ import "server-only";
 
 import { getProvider } from "@/lib/ai/providers";
 import { DocumentManager } from "@/lib/workspace/document";
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
 
 import {
   ACTIVE_TUTOR_MODES,
@@ -48,6 +46,11 @@ interface TutorSessionRow {
 }
 
 async function getAuthedClient() {
+  // Auth is now performed at the route layer. The engine receives a verified
+  // sessionId and uses DocumentManager to load resources. This helper is kept
+  // for session CRUD (which still needs the user_id for RLS).
+  const { createServerClient } = await import("@supabase/ssr");
+  const { cookies } = await import("next/headers");
   const cookieStore = await cookies();
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -57,7 +60,19 @@ async function getAuthedClient() {
         getAll() {
           return cookieStore.getAll();
         },
-        setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
+        setAll(
+          cookiesToSet: Array<{
+            name: string;
+            value: string;
+            options: {
+              httpOnly?: boolean;
+              maxAge?: number;
+              path?: string;
+              sameSite?: "lax" | "strict" | "none";
+              secure?: boolean;
+            };
+          }>
+        ) {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
               cookieStore.set(name, value, options)
@@ -316,14 +331,10 @@ export async function patchSession(
   };
 }
 
-export async function aiTutorChat(input: {
+export async function aiTutorChatStream(input: {
   sessionId: string;
   userMessage: string;
-}): Promise<{
-  fullResponse: string;
-  payload: TutorCompletePayload;
-  updatedSession: TutorSession;
-}> {
+}): Promise<AsyncIterable<string>> {
   const session = await getSession(input.sessionId);
   if (!session) {
     throw new Error("Session not found");
@@ -360,10 +371,13 @@ export async function aiTutorChat(input: {
   ];
 
   let fullResponse = "";
+
   for await (const delta of provider.chat(messages, { system: systemPrompt })) {
     fullResponse += delta;
+    yield delta;
   }
 
+  // After stream completes, persist
   const exchange = {
     userMessage: input.userMessage,
     assistantMessage: fullResponse,
@@ -411,179 +425,43 @@ export async function aiTutorChat(input: {
     ? generateTitle(input.userMessage, document.name)
     : session.title;
 
-  const { data: updatedRow, error: updateError } = await supabase
+  await supabase
     .from("tutor_sessions")
     .update({
       title: nextTitle,
       messages: updatedMessages,
       misconceptions: updatedMisconceptions,
     })
-    .eq("id", session.id)
-    .select("*")
-    .single<TutorSessionRow>();
-
-  if (updateError || !updatedRow) {
-    throw new Error("Failed to persist tutor session");
-  }
-
-  const updatedSession: TutorSession = {
-    id: updatedRow.id,
-    userId: updatedRow.user_id,
-    documentId: updatedRow.document_id,
-    mode: updatedRow.mode,
-    title: updatedRow.title,
-    messages: Array.isArray(updatedRow.messages) ? updatedRow.messages : [],
-    misconceptions: Array.isArray(updatedRow.misconceptions)
-      ? updatedRow.misconceptions
-      : [],
-    createdAt: updatedRow.created_at,
-    updatedAt: updatedRow.updated_at,
-  };
-
-  const payload: TutorCompletePayload = {
-    message: assistantMessageRecord,
-    misconceptions: detectedMisconception ? [detectedMisconception] : [],
-    title: nextTitle,
-  };
-
-  return { fullResponse, payload, updatedSession };
+    .eq("id", session.id);
 }
 
-export async function aiTutorChatStream(input: {
+export async function aiTutorChat(input: {
   sessionId: string;
   userMessage: string;
-}): Promise<ReadableStream<Uint8Array>> {
+}): Promise<{
+  fullResponse: string;
+  payload: TutorCompletePayload;
+  updatedSession: TutorSession;
+}> {
+  let fullResponse = "";
+  for await (const delta of aiTutorChatStream(input)) {
+    fullResponse += delta;
+  }
+
   const session = await getSession(input.sessionId);
   if (!session) {
     throw new Error("Session not found");
   }
 
-  const document: WorkspaceDocument | null = await DocumentManager.shared.load(
-    session.documentId
-  );
-  if (!document) {
-    throw new Error("Document not found");
-  }
+  const lastMessage = session.messages[session.messages.length - 1];
 
-  const { supabase, user } = await getAuthedClient();
-  if (!user || user.id !== session.userId) {
-    throw new Error("Unauthorized");
-  }
+  const payload: TutorCompletePayload = {
+    message: lastMessage,
+    misconceptions: session.misconceptions.slice(-1),
+    title: session.title,
+  };
 
-  const hub = await loadLearningHubSummary(supabase, session.documentId);
-  const personalization = buildPersonalizationContext(document, hub);
-  const mode = getTutorMode(session.mode);
-  const recent = getRecentMessages(session.messages);
-  const systemPrompt = buildPersonalizedSystemPrompt(
-    personalization,
-    mode.systemInstructions()
-  );
-  const provider = getProvider();
-
-  const messages = [
-    ...recent.map((m) => ({ role: m.role, content: m.content })),
-    { role: "user" as const, content: input.userMessage.slice(0, TUTOR_LIMITS.messageMax) },
-  ];
-
-  const encoder = new TextEncoder();
-
-  return new ReadableStream<Uint8Array>({
-    async start(controller) {
-      let fullResponse = "";
-      try {
-        for await (const delta of provider.chat(messages, { system: systemPrompt })) {
-          fullResponse += delta;
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ type: "delta", delta })}\n\n`)
-          );
-        }
-
-        const exchange = {
-          userMessage: input.userMessage,
-          assistantMessage: fullResponse,
-        };
-        const detectedMisconception = mode.detectMisconception(
-          exchange,
-          personalization
-        );
-        const confidence = clampConfidence(
-          mode.detectConfidence(fullResponse, [
-            ...personalization.keyConcepts,
-            ...personalization.definitionTerms,
-          ])
-        );
-        const followUps = mode.generateFollowUps(fullResponse, personalization);
-
-        const userMessageRecord: TutorMessage = {
-          id: generateId(),
-          role: "user",
-          content: input.userMessage.slice(0, TUTOR_LIMITS.messageMax),
-          createdAt: new Date().toISOString(),
-        };
-        const assistantMessageRecord: TutorMessage = {
-          id: generateId(),
-          role: "assistant",
-          content: fullResponse,
-          createdAt: new Date().toISOString(),
-          confidence,
-          followUps,
-        };
-
-        const updatedMessages: TutorMessage[] = [
-          ...session.messages,
-          userMessageRecord,
-          assistantMessageRecord,
-        ];
-
-        const updatedMisconceptions: Misconception[] = detectedMisconception
-          ? [...session.misconceptions, detectedMisconception]
-          : session.misconceptions;
-
-        const shouldSetTitle =
-          session.messages.length === 0 || session.title === "New session";
-
-        const nextTitle = shouldSetTitle
-          ? generateTitle(input.userMessage, document.name)
-          : session.title;
-
-        const { data: updatedRow, error: updateError } = await supabase
-          .from("tutor_sessions")
-          .update({
-            title: nextTitle,
-            messages: updatedMessages,
-            misconceptions: updatedMisconceptions,
-          })
-          .eq("id", session.id)
-          .select("*")
-          .single<TutorSessionRow>();
-
-        if (updateError || !updatedRow) {
-          throw new Error("Failed to persist tutor session");
-        }
-
-        const payload: TutorCompletePayload = {
-          message: assistantMessageRecord,
-          misconceptions: detectedMisconception ? [detectedMisconception] : [],
-          title: nextTitle,
-        };
-
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({ type: "complete", payload })}\n\n`
-          )
-        );
-        controller.close();
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Unknown error";
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({ type: "error", error: message })}\n\n`
-          )
-        );
-        controller.close();
-      }
-    },
-  });
+  return { fullResponse, payload, updatedSession: session };
 }
 
 export const TUTOR_ENGINE_META = {

@@ -3,118 +3,128 @@
 import { motion, AnimatePresence } from "framer-motion";
 import {
   BookOpen,
-  FileText,
   MessageSquare,
-  StickyNote,
-  HelpCircle,
-  LayoutPanelLeft,
+  NotepadText,
+  ListChecks,
+  Layers,
+  GraduationCap, // + TUTOR
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { useWorkspaceContext } from "@/components/workspace/WorkspaceProvider";
-import { LearningHubTab } from "@/components/workspace/LearningHubTab";
-import { SummaryTab } from "@/components/workspace/SummaryTab";
-import { ChatTab } from "@/components/workspace/ChatTab";
-import { NotesTab } from "@/components/workspace/NotesTab";
-import { QuestionsTab } from "@/components/workspace/QuestionsTab";
-import { FlashcardsTab } from "@/components/workspace/FlashcardsTab";
+import { useWorkspaceContext } from "./WorkspaceProvider";
+import { SummaryTab } from "./SummaryTab";
+import { ChatTab } from "./ChatTab";
+import { TutorTab } from "./TutorTab"; // + TUTOR
+import { NotesTab } from "./NotesTab";
+import { QuestionsTab } from "./QuestionsTab";
+import { FlashcardsTab } from "./FlashcardsTab";
+import type { WorkspaceTabId } from "@/types/workspace";
 
-const TABS = [
-  { id: "learning_hub", label: "Learning Hub", icon: BookOpen },
-  { id: "summary", label: "Summary", icon: FileText },
-  { id: "chat", label: "Chat", icon: MessageSquare },
-  { id: "notes", label: "Notes", icon: StickyNote },
-  { id: "questions", label: "Questions", icon: HelpCircle },
-  { id: "flashcards", label: "Flashcards", icon: LayoutPanelLeft },
-] as const;
-
-type TabId = (typeof TABS)[number]["id"];
-
-function TabButton({
-  label,
-  icon: Icon,
-  isActive,
-  onClick,
-}: {
+interface TabDefinition {
+  id: WorkspaceTabId;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  isActive: boolean;
-  onClick: () => void;
+}
+
+const TABS: TabDefinition[] = [
+  { id: "summary", label: "Summary", icon: BookOpen },
+  { id: "chat", label: "Chat", icon: MessageSquare },
+  { id: "ai_tutor", label: "AI Tutor", icon: GraduationCap }, // + TUTOR
+  { id: "notes", label: "Notes", icon: NotepadText },
+  { id: "questions", label: "Questions", icon: ListChecks },
+  { id: "flashcards", label: "Flashcards", icon: Layers },
+];
+
+function TabButton({
+  tab,
+  active,
+  onSelect,
+}: {
+  tab: TabDefinition;
+  active: boolean;
+  onSelect: () => void;
 }) {
+  const Icon = tab.icon;
   return (
     <button
-      onClick={onClick}
+      type="button"
+      onClick={onSelect}
       className={cn(
-        "relative flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-all duration-200",
-        isActive
-          ? "text-primary"
-          : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
+        "relative flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+        active
+          ? "text-foreground"
+          : "text-muted-foreground hover:text-foreground"
       )}
+      aria-pressed={active}
     >
-      {isActive && (
-        <motion.div
-          layoutId="activeTab"
-          className="absolute inset-0 rounded-lg bg-primary/10 shadow-sm"
-          transition={{ type: "spring", stiffness: 400, damping: 30 }}
+      <Icon className="h-4 w-4" />
+      <span className="hidden sm:inline">{tab.label}</span>
+      {active && (
+        <motion.span
+          layoutId="workspace-tab-indicator"
+          className="absolute inset-0 -z-10 rounded-md bg-muted"
+          transition={{ type: "spring", stiffness: 350, damping: 30 }}
         />
       )}
-      <Icon className="relative h-4 w-4" />
-      <span className="relative hidden sm:inline">{label}</span>
     </button>
   );
 }
 
-function ActiveTabContent({ tabId }: { tabId: TabId }) {
+function ActiveTabContent({
+  tabId,
+  documentId, // + TUTOR
+}: {
+  tabId: WorkspaceTabId;
+  documentId: string; // + TUTOR
+}) {
   switch (tabId) {
-    case "learning_hub":
-      return <LearningHubTab />;
     case "summary":
       return <SummaryTab />;
     case "chat":
       return <ChatTab />;
+    case "ai_tutor":
+      return <TutorTab documentId={documentId} />; // + TUTOR
     case "notes":
       return <NotesTab />;
     case "questions":
       return <QuestionsTab />;
     case "flashcards":
       return <FlashcardsTab />;
-    default:
-      return null;
   }
 }
 
 export function WorkspaceTabs() {
-  const { activeTab, setActiveTab } = useWorkspaceContext();
+  // + TUTOR: read documentId from context (single source of truth)
+  const { activeTab, setActiveTab, document } = useWorkspaceContext();
+  const documentId = document.id;
 
   return (
-    <div className="flex h-full flex-col">
-      {/* Tab Navigation */}
-      <div className="flex items-center gap-1 border-b border-border/50 frosted px-4 py-2">
-        <div className="flex items-center gap-1 overflow-x-auto scrollbar-thin">
-          {TABS.map((tab) => (
-            <TabButton
-              key={tab.id}
-              label={tab.label}
-              icon={tab.icon}
-              isActive={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id)}
-            />
-          ))}
-        </div>
-      </div>
+    <div className="flex flex-1 flex-col overflow-hidden">
+      <nav
+        className="flex items-center gap-1 overflow-x-auto border-b bg-background px-4 py-2 sm:px-6"
+        aria-label="Workspace sections"
+      >
+        {TABS.map((tab) => (
+          <TabButton
+            key={tab.id}
+            tab={tab}
+            active={activeTab === tab.id}
+            onSelect={() => setActiveTab(tab.id)}
+          />
+        ))}
+      </nav>
 
-      {/* Tab Content */}
-      <div className="flex-1 overflow-auto scrollbar-thin">
+      <div className="flex-1 overflow-y-auto">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
-            initial={{ opacity: 0, y: 4 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.15 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18 }}
             className="h-full"
           >
-            <ActiveTabContent tabId={activeTab} />
+            <ActiveTabContent tabId={activeTab} documentId={documentId} />
           </motion.div>
         </AnimatePresence>
       </div>
