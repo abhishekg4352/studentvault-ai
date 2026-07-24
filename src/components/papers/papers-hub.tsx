@@ -54,7 +54,7 @@ export function PapersHub({ papers }: { papers: PreviousPaper[] }) {
 
   async function handleDelete(paper: PreviousPaper) {
     if (!confirm(`Delete "${paper.title}"?`)) return;
-    const result = await deletePaper(paper.id, paper.storage_path);
+    const result = await deletePaper(paper.id);
     if (!result?.error) {
       setItems((prev) => prev.filter((p) => p.id !== paper.id));
     }

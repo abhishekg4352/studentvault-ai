@@ -97,16 +97,16 @@ export async function POST(
 
     switch (parsed.action) {
       case "summary":
-        payload = await generateSummary(document);
+        payload = await generateSummary(document, { regenerate: parsed.regenerate });
         break;
       case "notes":
-        payload = await generateNotes(document);
+        payload = await generateNotes(document, { regenerate: parsed.regenerate });
         break;
       case "questions":
-        payload = await generateQuestions(document);
+        payload = await generateQuestions(document, { regenerate: parsed.regenerate });
         break;
       case "flashcards":
-        payload = await generateFlashcards(document);
+        payload = await generateFlashcards(document, { regenerate: parsed.regenerate });
         break;
     }
 

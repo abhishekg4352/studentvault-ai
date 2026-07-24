@@ -2,9 +2,7 @@ import { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
-import { getProvider } from "@/lib/ai/providers";
 import { DocumentManager } from "@/lib/workspace/document";
-import { buildDocumentContext } from "@/lib/workspace/context";
 import {
   aiTutorChatStream,
   getSession,
@@ -182,12 +180,6 @@ export async function POST(
       400
     );
   }
-
-  const documentContext = buildDocumentContext(document);
-  void documentContext;
-
-  const provider = getProvider();
-  void provider;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

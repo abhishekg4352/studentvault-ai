@@ -60,7 +60,7 @@ export async function uploadPaper(formData: FormData) {
   return { success: true };
 }
 
-export async function deletePaper(id: string, storagePath: string | null) {
+export async function deletePaper(id: string) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -70,15 +70,31 @@ export async function deletePaper(id: string, storagePath: string | null) {
     return { error: "Not authenticated" };
   }
 
-  if (storagePath) {
-    await supabase.storage.from("papers").remove([storagePath]);
+  // Load previous_papers record to verify ownership and find correct storage path
+  const { data: existing, error: loadError } = await supabase
+    .from("previous_papers")
+    .select("owner_id, storage_path")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (loadError) {
+    return { error: "Failed to load paper" };
+  }
+  if (!existing) {
+    return { error: "Paper not found" };
+  }
+  if (existing.owner_id !== user.id) {
+    return { error: "Unauthorized" };
+  }
+
+  if (existing.storage_path) {
+    await supabase.storage.from("papers").remove([existing.storage_path]);
   }
 
   const { error } = await supabase
     .from("previous_papers")
     .delete()
-    .eq("id", id)
-    .eq("owner_id", user.id);
+    .eq("id", id);
 
   if (error) {
     return { error: error.message };
