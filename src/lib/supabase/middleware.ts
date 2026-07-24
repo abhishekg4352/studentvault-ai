@@ -38,6 +38,10 @@ export async function updateSession(request: NextRequest) {
   const isProtectedRoute =
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/vault") ||
+    pathname.startsWith("/workspace") ||
+    pathname.startsWith("/upload") ||
+    pathname.startsWith("/chat") ||
+    pathname.startsWith("/summarize") ||
     pathname.startsWith("/papers") ||
     pathname.startsWith("/tools");
 

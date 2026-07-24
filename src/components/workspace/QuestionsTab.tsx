@@ -4,57 +4,17 @@ import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ListChecks,
-  AlertTriangle,
-  RefreshCw,
   Eye,
   EyeOff,
 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { useWorkspace } from "@/hooks/useWorkspace";
+import { useWorkspaceContext } from "./WorkspaceProvider";
+import { ErrorState } from "./ErrorState";
+import { QuestionsSkeleton } from "./LoadingSkeletons";
 import type { Question, QuestionsResult } from "@/types/workspace";
-
-function QuestionsSkeleton() {
-  return (
-    <div className="mx-auto grid max-w-3xl gap-3 px-4 py-6 sm:px-6">
-      {[0, 1, 2, 3, 4].map((i) => (
-        <Card key={i}>
-          <CardHeader className="pb-3">
-            <CardTitle className="h-5 w-3/4 animate-pulse rounded bg-muted" />
-          </CardHeader>
-          <CardContent>
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="mt-2 h-4 w-10/12" />
-          </CardContent>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
-function ErrorState({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry: () => void;
-}) {
-  return (
-    <div className="mx-auto flex max-w-2xl flex-col items-center gap-3 py-16 text-center">
-      <div className="rounded-full bg-destructive/10 p-3 text-destructive">
-        <AlertTriangle className="h-5 w-5" />
-      </div>
-      <p className="text-sm text-destructive">{message}</p>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        <RefreshCw className="mr-2 h-4 w-4" />
-        Retry
-      </Button>
-    </div>
-  );
-}
 
 function QuestionCard({ item, index }: { item: Question; index: number }) {
   const [revealed, setRevealed] = useState(false);
@@ -148,12 +108,12 @@ function QuestionsView({ data }: { data: QuestionsResult }) {
 }
 
 export function QuestionsTab() {
-  const { runQuestions, outputs } = useWorkspace();
+  const { outputs, runAction } = useWorkspaceContext();
   const cell = outputs.questions;
 
   useEffect(() => {
     if (cell.status === "idle") {
-      void runQuestions();
+      void runAction("questions");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -167,7 +127,7 @@ export function QuestionsTab() {
       <ErrorState
         message={cell.error ?? "Failed to generate questions"}
         onRetry={() => {
-          void runQuestions({ regenerate: true });
+          void runAction("questions", { regenerate: true });
         }}
       />
     );

@@ -1,7 +1,9 @@
 import "server-only";
 
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
+import type { Database, Json } from "@/lib/supabase/types";
+
+type WorkspaceOutput = Database["public"]["Tables"]["workspace_outputs"]["Row"];
 
 export type LearningCacheAction =
   | "summary"
@@ -18,47 +20,15 @@ export type LearningCacheAction =
   | "common_mistakes"
   | "memory_tricks";
 
-export interface CachedLearningRow {
-  id: string;
-  document_id: string;
-  user_id: string;
-  action: LearningCacheAction;
-  content: unknown;
-  provider: string;
-  model: string;
-  created_at: string;
-  updated_at: string;
-}
-
 async function getClient() {
-  const cookieStore = await cookies();
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // no-op
-          }
-        },
-      },
-    }
-  );
+  return createClient();
 }
 
 export async function readLearningCache(
   documentId: string,
   userId: string,
   action: LearningCacheAction
-): Promise<unknown | null> {
+): Promise<Json | null> {
   try {
     const supabase = await getClient();
     const { data, error } = await supabase
@@ -67,9 +37,9 @@ export async function readLearningCache(
       .eq("document_id", documentId)
       .eq("user_id", userId)
       .eq("action", action)
-      .maybeSingle<{ content: unknown }>();
+      .maybeSingle<Pick<WorkspaceOutput, "content">>();
     if (error || !data) return null;
-    return data.content ?? null;
+    return data.content;
   } catch {
     return null;
   }
@@ -79,7 +49,7 @@ export async function writeLearningCache(params: {
   documentId: string;
   userId: string;
   action: LearningCacheAction;
-  content: unknown;
+  content: Json;
   provider: string;
   model: string;
 }): Promise<void> {
@@ -90,7 +60,7 @@ export async function writeLearningCache(params: {
         document_id: params.documentId,
         user_id: params.userId,
         action: params.action,
-        content: params.content as never,
+        content: params.content,
         provider: params.provider,
         model: params.model,
         updated_at: new Date().toISOString(),

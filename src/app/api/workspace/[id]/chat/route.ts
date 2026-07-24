@@ -1,19 +1,15 @@
 import { NextRequest } from "next/server";
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
 
 import { getProvider } from "@/lib/ai/providers";
 import { DocumentManager } from "@/lib/workspace/document";
 import { buildDocumentContext } from "@/lib/workspace/context";
 import { SYSTEM_PROMPT } from "@/lib/ai/prompts/system";
+import { jsonError, sseEncode } from "@/lib/response";
 import type { ChatChunk, ChatRequest } from "@/types/chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function sseEncode(chunk: ChatChunk): string {
-  return `data: ${JSON.stringify(chunk)}\n\n`;
-}
 
 interface ValidationResult {
   ok: true;
@@ -54,81 +50,40 @@ export async function POST(
   const { id } = await params;
 
   if (!id) {
-    return new Response(JSON.stringify({ error: "Missing workspace id" }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonError("Missing workspace id", 400);
   }
 
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // no-op
-          }
-        },
-      },
-    }
-  );
+  const supabase = await createClient();
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return new Response(JSON.stringify({ error: "Unauthorized" }), {
-      status: 401,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonError("Unauthorized", 401);
   }
 
   let rawBody: unknown;
   try {
     rawBody = await req.json();
   } catch {
-    return new Response(JSON.stringify({ error: "Invalid JSON body" }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonError("Invalid JSON body", 400);
   }
 
   const validation = validateBody(rawBody);
   if (!validation.ok) {
-    return new Response(JSON.stringify({ error: validation.message }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonError(validation.message, 400);
   }
 
   const document = await DocumentManager.shared.load(id);
   if (!document) {
-    return new Response(
-      JSON.stringify({ error: "Workspace not found or access denied" }),
-      {
-        status: 404,
-        headers: { "Content-Type": "application/json" },
-      }
-    );
+    return jsonError("Workspace not found or access denied", 404);
   }
   if (document.userId !== user.id) {
-    return new Response(JSON.stringify({ error: "Forbidden" }), {
-      status: 403,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonError("Forbidden", 403);
   }
 
-  const provider = getProvider();
+  const provider = await getProvider();
   const documentContext = buildDocumentContext(document);
   const system = `${SYSTEM_PROMPT}
 

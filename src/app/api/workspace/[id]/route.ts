@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
 
 import { DocumentManager } from "@/lib/workspace/document";
 import {
@@ -10,9 +9,8 @@ import {
   generateSummary,
 } from "@/lib/workspace/ai";
 import type { User } from "@supabase/supabase-js";
+import { jsonError, jsonOk } from "@/lib/response";
 import type {
-  AiOutputActionError,
-  AiOutputActionResponse,
   FlashcardsResult,
   NotesResult,
   QuestionsResult,
@@ -26,14 +24,6 @@ export const dynamic = "force-dynamic";
 interface ParsedRequest {
   action: WorkspaceAction;
   regenerate: boolean;
-}
-
-function jsonErrorResponse(message: string, status: number): Response {
-  const body: AiOutputActionError = { ok: false, error: message };
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
 }
 
 function isWorkspaceAction(value: unknown): value is WorkspaceAction {
@@ -53,35 +43,15 @@ function parseRequest(raw: unknown): ParsedRequest | null {
   return { action: obj.action, regenerate };
 }
 
-async function getAuthedUser(): Promise<{ ok: true; supabase: ReturnType<typeof createServerClient>; user: User } | { ok: false }> {
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // no-op
-          }
-        },
-      },
-    }
-  );
+async function getAuthedUser(): Promise<{ ok: true; user: User } | { ok: false }> {
+  const supabase = await createClient();
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (!user) return { ok: false };
-  return { ok: true, supabase, user };
+  return { ok: true, user };
 }
 
 export async function POST(
@@ -91,24 +61,24 @@ export async function POST(
   const { id } = await params;
 
   if (!id) {
-    return jsonErrorResponse("Missing workspace id", 400);
+    return jsonError("Missing workspace id", 400);
   }
 
   const auth = await getAuthedUser();
   if (!auth.ok) {
-    return jsonErrorResponse("Unauthorized", 401);
+    return jsonError("Unauthorized", 401);
   }
 
   let rawBody: unknown;
   try {
     rawBody = await req.json();
   } catch {
-    return jsonErrorResponse("Invalid JSON body", 400);
+    return jsonError("Invalid JSON body", 400);
   }
 
   const parsed = parseRequest(rawBody);
   if (!parsed) {
-    return jsonErrorResponse(
+    return jsonError(
       "Invalid request. Body must be { action: 'summary' | 'notes' | 'questions' | 'flashcards', regenerate?: boolean }",
       400
     );
@@ -116,10 +86,10 @@ export async function POST(
 
   const document = await DocumentManager.shared.load(id);
   if (!document) {
-    return jsonErrorResponse("Workspace not found or access denied", 404);
+    return jsonError("Workspace not found or access denied", 404);
   }
   if (document.userId !== auth.user.id) {
-    return jsonErrorResponse("Forbidden", 403);
+    return jsonError("Forbidden", 403);
   }
 
   try {
@@ -140,18 +110,10 @@ export async function POST(
         break;
     }
 
-    const responseBody: AiOutputActionResponse<typeof payload> = {
-      ok: true,
-      data: payload,
-    };
-
-    return new Response(JSON.stringify(responseBody), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
+    return jsonOk(payload);
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to generate AI output";
-    return jsonErrorResponse(message, 502);
+    return jsonError(message, 502);
   }
 }

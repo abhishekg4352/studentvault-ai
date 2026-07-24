@@ -1,118 +1,30 @@
 import "server-only";
 
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
-
 import { getProvider } from "@/lib/ai/providers";
 import { parseJsonObjectFromModel } from "@/lib/ai/json";
+import { coerceStringArray } from "@/lib/utils";
 import { buildDocumentContext } from "@/lib/workspace/context";
+import { generateWithCache } from "@/lib/workspace/cache";
+import {
+  BASE_SYSTEM_PROMPT,
+  SUMMARY_USER_PROMPT,
+  NOTES_USER_PROMPT,
+  QUESTIONS_USER_PROMPT,
+  FLASHCARDS_USER_PROMPT,
+} from "@/lib/workspace/prompts";
 import type {
   FlashcardsResult,
   NotesResult,
   QuestionsResult,
   SummaryResult,
-  WorkspaceAction,
   WorkspaceDocument,
 } from "@/types/workspace";
-
-const BASE_SYSTEM_PROMPT = `You are StudentVault AI's workspace assistant.
-
-You will receive the extracted text of a single academic PDF (lecture notes, textbook chapter, or study guide) followed by a task instruction.
-
-Rules for ALL outputs:
-- Respond with ONLY a single JSON object — no prose, no markdown, no code fences.
-- Do not wrap the JSON in \`\`\` blocks.
-- Strings must be plain text (no markdown inside values).
-- If the text appears truncated or insufficient, still produce your best output.`;
-
-const SUMMARY_USER_PROMPT = `Task: Produce a structured study summary of the document.
-
-Return a JSON object with exactly these fields:
-{
-  "summary": string,
-  "keyConcepts": string[],
-  "examTopics": string[],
-  "practiceQuestions": string[]
-}
-
-Field constraints:
-- "summary": 3 to 6 sentences of plain prose.
-- "keyConcepts": 5 to 10 concise noun phrases (3–8 words each).
-- "examTopics": 3 to 7 themes most likely to appear on an exam.
-- "practiceQuestions": exactly 5 questions that test understanding (mix factual and applied).`;
-
-const NOTES_USER_PROMPT = `Task: Produce organized study notes for the document.
-
-Return a JSON object with exactly this shape:
-{
-  "sections": [
-    { "title": string, "bullets": string[] },
-    ...
-  ]
-}
-
-Field constraints:
-- 4 to 8 sections total.
-- Each section title is 2 to 6 words.
-- Each section has 3 to 7 bullet points.
-- Each bullet is a single concise sentence (no nested lists, no markdown).
-- Order sections from foundational concepts to applied concepts.`;
-
-const QUESTIONS_USER_PROMPT = `Task: Generate practice questions and answers for the document.
-
-Return a JSON object with exactly this shape:
-{
-  "questions": [
-    { "question": string, "answer": string },
-    ...
-  ]
-}
-
-Field constraints:
-- Exactly 7 questions.
-- Mix of factual recall (2–3), applied/comprehension (2–3), and analytical (1–2).
-- Each "answer" must be 2 to 5 sentences of clear explanation.
-- Do NOT include question numbers or letters in the strings.`;
-
-const FLASHCARDS_USER_PROMPT = `Task: Generate flashcards for active recall from the document.
-
-Return a JSON object with exactly this shape:
-{
-  "cards": [
-    { "front": string, "back": string },
-    ...
-  ]
-}
-
-Field constraints:
-- Exactly 10 cards.
-- "front" is a single short prompt (a term, a definition request, or a focused question, max 12 words).
-- "back" is a concise answer (1 to 3 sentences).
-- Cards should cover the most important concepts and definitions.`;
-
-
-function coerceStringArray(input: unknown): string[] {
-  if (Array.isArray(input)) {
-    return input.map((v) => String(v).trim()).filter(Boolean);
-  }
-  if (typeof input === "string") {
-    return input
-      .split(/\r?\n/)
-      .map((s) => s.replace(/^[-*•\d.\s]+/, "").trim())
-      .filter(Boolean);
-  }
-  return [];
-}
-
-function extractJsonObject(raw: string): unknown {
-  return parseJsonObjectFromModel(raw);
-}
 
 async function runStructured(
   doc: WorkspaceDocument,
   userPrompt: string
 ): Promise<unknown> {
-  const provider = getProvider();
+  const provider = await getProvider();
   let attempt = 0;
   const maxAttempts = 2;
 
@@ -132,11 +44,11 @@ async function runStructured(
         raw += delta;
       }
 
-      return extractJsonObject(raw);
+      return parseJsonObjectFromModel(raw);
     } catch (err) {
       attempt += 1;
       if (attempt >= maxAttempts) {
-        throw err; // Re-throw on final attempt to trigger error handling
+        throw err;
       }
     }
   }
@@ -149,116 +61,6 @@ function ensureObject(value: unknown): Record<string, unknown> {
     throw new Error("Model output was not a JSON object");
   }
   return value as Record<string, unknown>;
-}
-
-async function buildServerClient() {
-  const cookieStore = await cookies();
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        async getAll() {
-          const store = await cookieStore;
-          return store.getAll();
-        },
-        async setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
-          const store = await cookieStore;
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              store.set(name, value, options)
-            );
-          } catch {
-            // no-op
-          }
-        },
-      },
-    }
-  );
-}
-
-async function readCachedOutput(
-  documentId: string,
-  userId: string,
-  action: WorkspaceAction
-): Promise<unknown | null> {
-  try {
-    const supabase = await buildServerClient();
-    const { data, error } = await supabase
-      .from("workspace_outputs")
-      .select("content")
-      .eq("document_id", documentId)
-      .eq("user_id", userId)
-      .eq("action", action)
-      .maybeSingle<{ content: unknown }>();
-
-    if (error || !data) return null;
-    return data.content ?? null;
-  } catch {
-    return null;
-  }
-}
-
-async function writeCachedOutput(params: {
-  documentId: string;
-  userId: string;
-  action: WorkspaceAction;
-  content: unknown;
-  provider: string;
-  model: string;
-}): Promise<void> {
-  try {
-    const supabase = await buildServerClient();
-    await supabase.from("workspace_outputs").upsert(
-      {
-        document_id: params.documentId,
-        user_id: params.userId,
-        action: params.action,
-        content: params.content as never,
-        provider: params.provider,
-        model: params.model,
-        updated_at: new Date().toISOString(),
-      },
-      {
-        onConflict: "document_id,user_id,action",
-      }
-    );
-  } catch {
-    // Cache failures must never fail the request.
-  }
-}
-
-async function generateWithCache<T>(params: {
-  doc: WorkspaceDocument;
-  action: WorkspaceAction;
-  regenerate: boolean;
-  generate: (doc: WorkspaceDocument) => Promise<T>;
-}): Promise<T> {
-  const { doc, action, regenerate, generate } = params;
-
-  if (!regenerate) {
-    const cached = await readCachedOutput(doc.id, doc.userId, action);
-    if (cached !== null && cached !== undefined) {
-      return cached as T;
-    }
-  }
-
-  const fresh = await generate(doc);
-
-  const provider = getProvider();
-  const providerId = provider.id;
-  const modelEnv = process.env.OLLAMA_MODEL ?? "unknown";
-
-  void writeCachedOutput({
-    documentId: doc.id,
-    userId: doc.userId,
-    action,
-    content: fresh,
-    provider: providerId,
-    model: modelEnv,
-  });
-
-  return fresh;
 }
 
 export async function generateSummary(

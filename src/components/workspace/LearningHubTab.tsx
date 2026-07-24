@@ -1,9 +1,9 @@
 "use client";
 
 import { LearningHub } from "@/components/learning/LearningHub";
-import { useWorkspace } from "@/hooks/useWorkspace";
+import { useWorkspaceContext } from "./WorkspaceProvider";
 
 export function LearningHubTab() {
-  const { document } = useWorkspace();
+  const { document } = useWorkspaceContext();
   return <LearningHub documentId={document.id} initialHub={null} />;
 }

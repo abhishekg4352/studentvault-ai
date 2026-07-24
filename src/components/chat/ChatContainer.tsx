@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Send, StopCircle, Sparkles, Bot, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,15 @@ import { useChat } from "./hooks/useChat";
 
 interface ChatContainerProps {
   documentId?: string;
+  tutorMode?: boolean;
 }
 
-export function ChatContainer({ documentId }: ChatContainerProps = {}) {
-  const { messages, isStreaming, error, send, stop } = useChat(documentId);
+export function ChatContainer({ documentId, tutorMode }: ChatContainerProps = {}) {
+  const { messages, isStreaming, error, send, stop, setTutorMode } = useChat(documentId);
+
+  useEffect(() => {
+    setTutorMode(tutorMode ?? false);
+  }, [tutorMode, setTutorMode]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -37,6 +42,18 @@ export function ChatContainer({ documentId }: ChatContainerProps = {}) {
     }
   };
 
+  const [providerLabel, setProviderLabel] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Fetch provider info from a lightweight endpoint
+    fetch("/api/chat/provider")
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => {
+        if (data?.label) setProviderLabel(data.label);
+      })
+      .catch(() => {/* ignore */});
+  }, []);
+
   const subtitle = documentId
     ? "Chat with this document"
     : "Ask anything about your studies…";
@@ -51,9 +68,11 @@ export function ChatContainer({ documentId }: ChatContainerProps = {}) {
         <h1 className="text-lg font-semibold">
           {documentId ? "Document Chat" : "AI Chat"}
         </h1>
-        <span className="ml-auto rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
-          Ollama &middot; llama3.1:8b
-        </span>
+        {providerLabel && (
+          <span className="ml-auto rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+            {providerLabel}
+          </span>
+        )}
       </header>
 
       {/* Messages */}

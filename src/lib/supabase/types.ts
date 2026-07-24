@@ -132,8 +132,8 @@ export type Database = {
         Update: {
           id?: string;
           owner_id?: string;
-          title?: string;
-          subject?: string;
+          title: string;
+          subject: string;
           course_code?: string | null;
           exam_type?: string;
           year?: number | null;
@@ -142,6 +142,117 @@ export type Database = {
           mime_type?: string | null;
           size_bytes?: number | null;
           download_count?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      workspace_outputs: {
+        Row: {
+          id: string;
+          document_id: string;
+          user_id: string;
+          action: string;
+          content: Json;
+          provider: string;
+          model: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          document_id: string;
+          user_id: string;
+          action: string;
+          content: Json;
+          provider: string;
+          model: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          document_id?: string;
+          user_id?: string;
+          action?: string;
+          content?: Json;
+          provider?: string;
+          model?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      tutor_sessions: {
+        Row: {
+          id: string;
+          user_id: string;
+          document_id: string;
+          mode: string;
+          title: string;
+          messages: Json;
+          misconceptions: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          document_id: string;
+          mode: string;
+          title: string;
+          messages?: Json;
+          misconceptions?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          document_id?: string;
+          mode?: string;
+          title?: string;
+          messages?: Json;
+          misconceptions?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      learning_progress: {
+        Row: {
+          id: string;
+          user_id: string;
+          document_id: string;
+          summary_done: boolean;
+          notes_done: boolean;
+          flashcards_done: boolean;
+          questions_done: boolean;
+          revision_done: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          document_id: string;
+          summary_done?: boolean;
+          notes_done?: boolean;
+          flashcards_done?: boolean;
+          questions_done?: boolean;
+          revision_done?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          document_id?: string;
+          summary_done?: boolean;
+          notes_done?: boolean;
+          flashcards_done?: boolean;
+          questions_done?: boolean;
+          revision_done?: boolean;
           created_at?: string;
           updated_at?: string;
         };

@@ -8,12 +8,15 @@ export interface OwnedDocument {
   owner_id: string;
   title: string;
   description: string | null;
-  type: string;
-  storage_path: string;
-  mime_type: string;
-  size_bytes: number;
+  file_type: string;
+  file_path: string | null;
+  mime_type: string | null;
+  file_size: number | null;
+  storage_provider: string | null;
   course: string | null;
   is_starred: boolean;
+  deleted_at: string | null;
+  deleted_by: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -1,10 +1,10 @@
 "use client";
 
 import { ChatContainer } from "@/components/chat/ChatContainer";
-import { useWorkspace } from "@/hooks/useWorkspace";
+import { useWorkspaceContext } from "./WorkspaceProvider";
 
 export function ChatTab() {
-  const { document } = useWorkspace();
+  const { document } = useWorkspaceContext();
 
   return (
     <div className="h-full">

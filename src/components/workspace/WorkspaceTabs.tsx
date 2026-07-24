@@ -1,5 +1,7 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { Suspense } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   BookOpen,
@@ -7,18 +9,47 @@ import {
   NotepadText,
   ListChecks,
   Layers,
-  GraduationCap, // + TUTOR
+  GraduationCap,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useWorkspaceContext } from "./WorkspaceProvider";
-import { SummaryTab } from "./SummaryTab";
-import { ChatTab } from "./ChatTab";
-import { TutorTab } from "./TutorTab"; // + TUTOR
-import { NotesTab } from "./NotesTab";
-import { QuestionsTab } from "./QuestionsTab";
-import { FlashcardsTab } from "./FlashcardsTab";
+import {
+  SummarySkeleton,
+  FlashcardsSkeleton,
+  QuestionsSkeleton,
+  NotesSkeleton,
+  ChatSkeleton,
+  TutorSkeleton,
+} from "./LoadingSkeletons";
 import type { WorkspaceTabId } from "@/types/workspace";
+
+// Dynamically import tab components to reduce initial bundle size.
+// Only the active tab's code is fetched when the user clicks on it.
+const SummaryTab = dynamic(
+  () => import("./SummaryTab").then((m) => ({ default: m.SummaryTab })),
+  { ssr: false }
+);
+const ChatTab = dynamic(
+  () => import("./ChatTab").then((m) => ({ default: m.ChatTab })),
+  { ssr: false }
+);
+const TutorTab = dynamic(
+  () => import("./TutorTab").then((m) => ({ default: m.TutorTab })),
+  { ssr: false }
+);
+const NotesTab = dynamic(
+  () => import("./NotesTab").then((m) => ({ default: m.NotesTab })),
+  { ssr: false }
+);
+const QuestionsTab = dynamic(
+  () => import("./QuestionsTab").then((m) => ({ default: m.QuestionsTab })),
+  { ssr: false }
+);
+const FlashcardsTab = dynamic(
+  () => import("./FlashcardsTab").then((m) => ({ default: m.FlashcardsTab })),
+  { ssr: false }
+);
 
 interface TabDefinition {
   id: WorkspaceTabId;
@@ -29,7 +60,7 @@ interface TabDefinition {
 const TABS: TabDefinition[] = [
   { id: "summary", label: "Summary", icon: BookOpen },
   { id: "chat", label: "Chat", icon: MessageSquare },
-  { id: "ai_tutor", label: "AI Tutor", icon: GraduationCap }, // + TUTOR
+  { id: "ai_tutor", label: "AI Tutor", icon: GraduationCap },
   { id: "notes", label: "Notes", icon: NotepadText },
   { id: "questions", label: "Questions", icon: ListChecks },
   { id: "flashcards", label: "Flashcards", icon: Layers },
@@ -70,31 +101,87 @@ function TabButton({
   );
 }
 
-function ActiveTabContent({
-  tabId,
-  documentId, // + TUTOR
-}: {
-  tabId: WorkspaceTabId;
-  documentId: string; // + TUTOR
-}) {
+function TabFallback({ tabId }: { tabId: WorkspaceTabId }) {
   switch (tabId) {
     case "summary":
-      return <SummaryTab />;
-    case "chat":
-      return <ChatTab />;
-    case "ai_tutor":
-      return <TutorTab documentId={documentId} />; // + TUTOR
+      return (
+        <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+          <SummarySkeleton />
+        </div>
+      );
     case "notes":
-      return <NotesTab />;
+      return <NotesSkeleton />;
     case "questions":
-      return <QuestionsTab />;
+      return <QuestionsSkeleton />;
     case "flashcards":
-      return <FlashcardsTab />;
+      return <FlashcardsSkeleton />;
+    case "chat":
+      return (
+        <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+          <ChatSkeleton />
+        </div>
+      );
+    case "ai_tutor":
+      return (
+        <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+          <TutorSkeleton />
+        </div>
+      );
+    default:
+      return <div className="p-6 text-center text-muted-foreground">Loading...</div>;
+  }
+}
+
+function ActiveTabContent({
+  tabId,
+  documentId,
+}: {
+  tabId: WorkspaceTabId;
+  documentId: string;
+}) {
+  const fallback = <TabFallback tabId={tabId} />;
+
+  switch (tabId) {
+    case "summary":
+      return (
+        <Suspense fallback={fallback}>
+          <SummaryTab />
+        </Suspense>
+      );
+    case "chat":
+      return (
+        <Suspense fallback={fallback}>
+          <ChatTab />
+        </Suspense>
+      );
+    case "ai_tutor":
+      return (
+        <Suspense fallback={fallback}>
+          <TutorTab documentId={documentId} />
+        </Suspense>
+      );
+    case "notes":
+      return (
+        <Suspense fallback={fallback}>
+          <NotesTab />
+        </Suspense>
+      );
+    case "questions":
+      return (
+        <Suspense fallback={fallback}>
+          <QuestionsTab />
+        </Suspense>
+      );
+    case "flashcards":
+      return (
+        <Suspense fallback={fallback}>
+          <FlashcardsTab />
+        </Suspense>
+      );
   }
 }
 
 export function WorkspaceTabs() {
-  // + TUTOR: read documentId from context (single source of truth)
   const { activeTab, setActiveTab, document } = useWorkspaceContext();
   const documentId = document.id;
 

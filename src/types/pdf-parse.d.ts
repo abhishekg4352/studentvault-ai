@@ -15,3 +15,7 @@ declare module "pdf-parse/lib/pdf-parse" {
 
   export default pdfParse;
 }
+
+declare module "pdf-parse" {
+  export { default } from "pdf-parse/lib/pdf-parse";
+}

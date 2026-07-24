@@ -1,7 +1,6 @@
 import "server-only";
 
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
 
 import type { OwnedDocument } from "@/lib/vault/ownership";
 import {
@@ -19,27 +18,7 @@ export interface FetchDocumentsResult {
 }
 
 export async function fetchOwnedDocuments(): Promise<FetchDocumentsResult> {
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // no-op
-          }
-        },
-      },
-    }
-  );
+  const supabase = await createClient();
 
   const {
     data: { user },
@@ -47,13 +26,11 @@ export async function fetchOwnedDocuments(): Promise<FetchDocumentsResult> {
 
   if (!user) return { ok: true, documents: [] };
 
-
   const { data, error } = await supabase
   .from("documents")
   .select("*")
   .eq("owner_id", user.id)
   .order("created_at", { ascending: false });
-    console.log("Vault Query:", { data, error, userId: user.id });
 
   if (error) {
     return { ok: false, documents: [], error: "Failed to load documents" };
@@ -77,27 +54,7 @@ export interface RenameDocumentResult {
 export async function renameDocument(
   input: RenameDocumentInput
 ): Promise<RenameDocumentResult> {
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // no-op
-          }
-        },
-      },
-    }
-  );
+  const supabase = await createClient();
 
   const { data: existing, error: loadError } = await supabase
     .from("documents")
@@ -161,27 +118,7 @@ export interface ToggleStarResult {
 export async function toggleStar(
   input: ToggleStarInput
 ): Promise<ToggleStarResult> {
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // no-op
-          }
-        },
-      },
-    }
-  );
+  const supabase = await createClient();
 
   const { data: existing, error: loadError } = await supabase
     .from("documents")
@@ -235,27 +172,7 @@ export interface SoftDeleteDocumentResult {
 export async function softDeleteDocument(
   input: SoftDeleteDocumentInput
 ): Promise<SoftDeleteDocumentResult> {
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // no-op
-          }
-        },
-      },
-    }
-  );
+  const supabase = await createClient();
 
   const { data: existing, error: loadError } = await supabase
     .from("documents")
@@ -306,46 +223,26 @@ export interface DownloadDocumentResult {
 export async function downloadDocument(
   input: DownloadDocumentInput
 ): Promise<DownloadDocumentResult> {
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // no-op
-          }
-        },
-      },
-    }
-  );
+  const supabase = await createClient();
 
   const { data: existing, error: loadError } = await supabase
     .from("documents")
-    .select("storage_path, title, mime_type")
+    .select("file_path, title, mime_type")
     .eq("id", input.documentId)
     .eq("owner_id", input.userId)
     .maybeSingle<{
-      storage_path: string;
+      file_path: string | null;
       title: string;
-      mime_type: string;
+      mime_type: string | null;
     }>();
 
   if (loadError) return { ok: false, error: "Failed to load document" };
   if (!existing) return { ok: false, error: "Document not found" };
-  if (!existing.storage_path) return { ok: false, error: "Document file not found" };
+  if (!existing.file_path) return { ok: false, error: "Document file not found" };
 
   const { data, error } = await supabase.storage
     .from(VAULT_STORAGE_BUCKET)
-    .download(existing.storage_path);
+    .download(existing.file_path);
 
   if (error || !data) {
     return { ok: false, error: "Failed to download document" };
@@ -365,6 +262,6 @@ export async function downloadDocument(
     ok: true,
     body,
     filename: existing.title,
-    mimeType: existing.mime_type,
+    mimeType: existing.mime_type ?? undefined,
   };
 }

@@ -135,7 +135,7 @@ export function useChat(documentId?: string) {
       setState((s) => ({ ...s, isStreaming: false }));
       abortRef.current = null;
     }
-  }, [updateMessages]);
+  }, [updateMessages, documentId]);
 
   const stop = useCallback(() => {
     abortRef.current?.abort();

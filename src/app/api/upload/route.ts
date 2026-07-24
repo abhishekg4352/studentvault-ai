@@ -1,5 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { validateDocumentName } from "@/lib/vault/validation";
+import { logError } from "@/lib/logger";
+import { jsonError, jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +47,7 @@ export async function POST(request: NextRequest) {
     } = await supabase.auth.getUser();
 
     if (authError || !user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return jsonError("Unauthorized", 401);
     }
 
     const formData = await request.formData();
@@ -54,15 +57,12 @@ export async function POST(request: NextRequest) {
     const course = formData.get("course") as string | null;
 
     if (!file || file.size === 0) {
-      return NextResponse.json(
-        { error: "No file provided or file is empty" },
-        { status: 400 }
-      );
+      return jsonError("No file provided or file is empty", 400);
     }
 
     const maxSize = 100 * 1024 * 1024; // 100 MB
     if (file.size > maxSize) {
-      return NextResponse.json({ error: "File too large" }, { status: 400 });
+      return jsonError("File too large", 400);
     }
 
     // Infer MIME type from extension when browser doesn't provide one
@@ -75,14 +75,14 @@ export async function POST(request: NextRequest) {
     }
 
     if (!SUPPORTED_MIME_TYPES.includes(resolvedType)) {
-      return NextResponse.json(
-        { error: `Unsupported file type. Supported types: PDF, TXT, MD, and images.` },
-        { status: 400 }
-      );
+      return jsonError("Unsupported file type. Supported types: PDF, TXT, MD, and images.", 400);
     }
 
     const docId = crypto.randomUUID();
-    const storagePath = `${user.id}/${docId}/${file.name}`;
+    // Validate and sanitize filename before using in storage path
+    const nameValidation = validateDocumentName(file.name);
+    const safeName = nameValidation.ok ? nameValidation.trimmed : `document-${docId}`;
+    const storagePath = `${user.id}/${docId}/${safeName}`;
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = new Uint8Array(arrayBuffer);
@@ -95,10 +95,7 @@ export async function POST(request: NextRequest) {
       });
 
     if (uploadError) {
-      return NextResponse.json(
-        { error: "Failed to upload file to storage" },
-        { status: 500 }
-      );
+      return jsonError("Failed to upload file to storage", 500);
     }
 
     const docType = getDocType(resolvedType);
@@ -116,25 +113,14 @@ export async function POST(request: NextRequest) {
     });
 
     if (dbError) {
-      console.error("DATABASE ERROR:", dbError);
-    
+      logError("Upload.DB", dbError);
       await supabase.storage.from("vault").remove([storagePath]);
-    
-      return NextResponse.json(
-        {
-          error: dbError.message,
-          details: dbError,
-        },
-        { status: 500 }
-      );
+      return jsonError("Upload failed. Please try again.", 500);
     }
 
-    return NextResponse.json({ success: true, documentId: docId });
+    return jsonOk({ documentId: docId });
   } catch (error) {
-    console.error("Upload error:", error);
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    );
+    logError("Upload", error);
+    return jsonError("Internal server error", 500);
   }
 }

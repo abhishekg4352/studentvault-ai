@@ -15,7 +15,7 @@ export function Workspace({
 }: WorkspaceProps) {
   return (
     <WorkspaceProvider document={initialDocument}>
-      <div className="flex h-screen flex-col">
+      <div className="fixed inset-0 z-40 flex flex-col bg-background">
         <WorkspaceHeader />
         <WorkspaceTabs />
       </div>

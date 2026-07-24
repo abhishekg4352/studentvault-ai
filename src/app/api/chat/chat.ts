@@ -1,8 +1,7 @@
 import { NextRequest } from "next/server";
 import { getProvider } from "@/lib/ai/providers";
 import { SYSTEM_PROMPT } from "@/lib/ai/prompts/system";
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
 import type { ChatChunk, ChatRequest } from "@/types/chat";
 
 export const runtime = "nodejs";
@@ -13,27 +12,7 @@ function sseEncode(chunk: ChatChunk): string {
 }
 
 export async function POST(req: NextRequest) {
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet: Array<{ name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }>) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // no-op for read-only contexts
-          }
-        },
-      },
-    }
-  );
+  const supabase = await createClient();
 
   const {
     data: { user },
@@ -77,7 +56,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const provider = getProvider();
+  const provider = await getProvider();
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

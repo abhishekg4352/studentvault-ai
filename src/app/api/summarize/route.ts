@@ -1,43 +1,18 @@
 import { NextRequest } from "next/server";
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
 import { downloadPdfFromStorage } from "@/lib/pdf/storage";
 import { extractTextFromPdf } from "@/lib/pdf/extract";
 import { getProvider } from "@/lib/ai/providers";
 import { parseJsonObjectFromModel } from "@/lib/ai/json";
+import { coerceStringArray } from "@/lib/utils";
 import {
   SUMMARIZE_SYSTEM_PROMPT,
   buildSummarizeUserPrompt,
 } from "@/lib/ai/prompts/summarize";
-import type {
-  SummarizeRequest,
-  SummarizeResponse,
-  SummarizeError,
-} from "@/types/summarize";
+import { jsonError, jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function jsonError(message: string, status = 400): Response {
-  const body: SummarizeError = { ok: false, error: message };
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-function coerceArray(input: unknown): string[] {
-  if (Array.isArray(input)) {
-    return input.map((v) => String(v).trim()).filter(Boolean);
-  }
-  if (typeof input === "string") {
-    return input
-      .split(/\r?\n/)
-      .map((s) => s.replace(/^[-*\d.\s]+/, "").trim())
-      .filter(Boolean);
-  }
-  return [];
-}
 
 function parseSummaryJson(raw: string): {
   summary: string;
@@ -49,34 +24,14 @@ function parseSummaryJson(raw: string): {
 
   return {
     summary: typeof obj.summary === "string" ? obj.summary.trim() : "",
-    keyConcepts: coerceArray(obj.keyConcepts).slice(0, 10),
-    examTopics: coerceArray(obj.examTopics).slice(0, 7),
-    practiceQuestions: coerceArray(obj.practiceQuestions).slice(0, 5),
+    keyConcepts: coerceStringArray(obj.keyConcepts).slice(0, 10),
+    examTopics: coerceStringArray(obj.examTopics).slice(0, 7),
+    practiceQuestions: coerceStringArray(obj.practiceQuestions).slice(0, 5),
   };
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet: { name: string; value: string; options: { httpOnly?: boolean; maxAge?: number; path?: string; sameSite?: "lax" | "strict" | "none"; secure?: boolean } }[]) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // no-op
-          }
-        },
-      },
-    }
-  );
+  const supabase = await createClient();
 
   const {
     data: { user },
@@ -86,9 +41,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     return jsonError("Unauthorized", 401);
   }
 
-  let body: SummarizeRequest;
+  let body: { documentId: string };
   try {
-    body = (await req.json()) as SummarizeRequest;
+    body = (await req.json()) as { documentId: string };
   } catch {
     return jsonError("Invalid JSON body");
   }
@@ -100,9 +55,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   // Look up the document, verify ownership, then derive storage path server-side
   const { data: doc, error: docError } = await supabase
     .from("documents")
-    .select("storage_path, mime_type, owner_id")
+    .select("file_path, mime_type, owner_id")
     .eq("id", body.documentId)
-    .single<{ storage_path: string; mime_type: string; owner_id: string }>();
+    .single<{ file_path: string | null; mime_type: string | null; owner_id: string }>();
 
   if (docError || !doc) {
     return jsonError("Document not found", 404);
@@ -118,7 +73,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   let pdfBuffer: Buffer;
   try {
-    pdfBuffer = await downloadPdfFromStorage(doc.storage_path);
+    pdfBuffer = await downloadPdfFromStorage(doc.file_path!);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to download PDF";
     return jsonError(msg, 404);
@@ -141,7 +96,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   let fullRaw = "";
   try {
-    const provider = getProvider();
+    const provider = await getProvider();
     const userPrompt = buildSummarizeUserPrompt(extracted.text, extracted.truncated);
 
     for await (const delta of provider.chat(
@@ -163,17 +118,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     return jsonError(msg, 502);
   }
 
-  const responseBody: SummarizeResponse = {
-    ok: true,
-    data: {
-      ...parsed,
-      truncated: extracted.truncated,
-      sourceChars: extracted.sourceChars,
-    },
-  };
-
-  return new Response(JSON.stringify(responseBody), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
+  return jsonOk({
+    ...parsed,
+    truncated: extracted.truncated,
+    sourceChars: extracted.sourceChars,
   });
 }

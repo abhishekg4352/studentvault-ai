@@ -9,10 +9,13 @@ interface DocumentRow {
     owner_id: string;
     title: string;
     storage_path: string | null;
-    mime_type: string;
+    mime_type: string | null;
     size_bytes: number | null;
     created_at: string;
   }
+
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const MAX_CACHE_SIZE = 50;
 
 export class DocumentManager {
   private static instance: DocumentManager | null = null;
@@ -27,29 +30,37 @@ export class DocumentManager {
     return DocumentManager.instance;
   }
 
-  public async load(uuid: string): Promise<WorkspaceDocument | null> {
-    console.log("[DIAG] DocumentManager.load() called with uuid:", uuid);
-    console.time("[DIAG] DocumentManager.load total");
+  private evictStaleEntries(): void {
+    const now = Date.now();
+    for (const [key, entry] of this.cache.entries()) {
+      if (now - entry.cachedAt > CACHE_TTL_MS) {
+        this.cache.delete(key);
+      }
+    }
+  }
 
+  private enforceMaxSize(): void {
+    if (this.cache.size <= MAX_CACHE_SIZE) return;
+    // Remove oldest entries when over limit
+    const entries = [...this.cache.entries()].sort(
+      ([, a], [, b]) => a.cachedAt - b.cachedAt
+    );
+    const toDelete = entries.slice(0, this.cache.size - MAX_CACHE_SIZE);
+    for (const [key] of toDelete) {
+      this.cache.delete(key);
+    }
+  }
+
+  public async load(uuid: string): Promise<WorkspaceDocument | null> {
     if (!uuid || typeof uuid !== "string") {
-      console.log("[DIAG] DocumentManager.load: invalid uuid, returning null");
-      console.timeEnd("[DIAG] DocumentManager.load total");
       return null;
     }
 
-    console.log("[DIAG] DocumentManager.load: calling cookies()");
-    console.time("[DIAG] cookies()");
     let cookieStore;
     try {
       cookieStore = await cookies();
-      console.log("[DIAG] DocumentManager.load: cookies() OK");
     } catch (e) {
-      console.error("[DIAG] *** CATCH: cookies() threw ***");
-      console.error("[DIAG] Exception:", e);
-      console.error("[DIAG] Stack:", (e as Error).stack);
       throw e;
-    } finally {
-      console.timeEnd("[DIAG] cookies()");
     }
 
     const supabase = createServerClient(
@@ -73,38 +84,27 @@ export class DocumentManager {
       }
     );
 
-    console.log("[DIAG] DocumentManager.load: calling supabase.auth.getUser()");
-    console.time("[DIAG] auth.getUser()");
     let user: import("@supabase/supabase-js").User | null;
     try {
       const result = await supabase.auth.getUser();
       user = result.data?.user ?? null;
-      console.log("[DIAG] DocumentManager.load: getUser() OK, user=", user?.id ?? "null");
     } catch (e) {
-      console.error("[DIAG] *** CATCH: auth.getUser() threw ***");
-      console.error("[DIAG] Exception:", e);
-      console.error("[DIAG] Stack:", (e as Error).stack);
       throw e;
-    } finally {
-      console.timeEnd("[DIAG] auth.getUser()");
     }
 
     if (!user) {
-      console.log("[DIAG] DocumentManager.load: no user, returning null");
-      console.timeEnd("[DIAG] DocumentManager.load total");
       return null;
     }
+
+    // Evict stale entries before checking cache
+    this.evictStaleEntries();
 
     const cacheKey = `${user.id}:${uuid}`;
     const cached = this.cache.get(cacheKey);
     if (cached) {
-      console.log("[DIAG] DocumentManager.load: cache HIT, returning cached document");
-      console.timeEnd("[DIAG] DocumentManager.load total");
       return cached.document;
     }
 
-    console.log("[DIAG] DocumentManager.load: cache MISS, querying documents table");
-    console.time("[DIAG] documents.query");
     let row: DocumentRow | null = null;
     try {
       const result = await supabase
@@ -113,42 +113,24 @@ export class DocumentManager {
         .eq("id", uuid)
         .single<DocumentRow>();
       row = result.data ?? null;
-      if (result.error) {
-        console.error("[DIAG] DocumentManager.load: query returned error:", result.error);
-      }
-      console.log("[DIAG] DocumentManager.load: query done, row=", row?.id ?? "null");
     } catch (e) {
-      console.error("[DIAG] *** CATCH: documents query threw ***");
-      console.error("[DIAG] Exception:", e);
-      console.error("[DIAG] Stack:", (e as Error).stack);
       throw e;
-    } finally {
-      console.timeEnd("[DIAG] documents.query");
     }
 
     if (!row) {
-      console.log("[DIAG] DocumentManager.load: no row found, returning null");
-      console.timeEnd("[DIAG] DocumentManager.load total");
       return null;
     }
     if (row.owner_id !== user.id) {
-      console.log("[DIAG] DocumentManager.load: owner_id mismatch, returning null");
-      console.timeEnd("[DIAG] DocumentManager.load total");
       return null;
     }
 
-    console.log("[DIAG] DocumentManager.load: row.mime_type =", row.mime_type, ", storage_path =", row.storage_path);
     const filePath = row.storage_path;
     const fileSize = row.size_bytes ?? 0;
 
     if (!filePath) {
-      console.log("[DIAG] DocumentManager.load: no filePath, returning null");
-      console.timeEnd("[DIAG] DocumentManager.load total");
       return null;
     }
 
-    console.log("[DIAG] DocumentManager.load: calling supabase.storage.from('vault').download() (reusing existing client)");
-    console.time("[DIAG] storage.download");
     let buffer: Buffer;
     try {
       const downloadResult = await supabase.storage.from("vault").download(filePath);
@@ -159,33 +141,18 @@ export class DocumentManager {
       }
       const arrayBuffer = await downloadResult.data.arrayBuffer();
       buffer = Buffer.from(arrayBuffer);
-      console.log("[DIAG] DocumentManager.load: storage download OK, buffer.length =", buffer.length);
     } catch (e) {
-      console.error("[DIAG] *** CATCH: storage download threw ***");
-      console.error("[DIAG] Exception:", e);
-      console.error("[DIAG] Stack:", (e as Error).stack);
       throw e;
-    } finally {
-      console.timeEnd("[DIAG] storage.download");
     }
 
     let extracted;
-    console.log("[DIAG] DocumentManager.load: mime_type switch ->", row.mime_type);
     
     switch (row.mime_type) {
       case "application/pdf":
-        console.log("[DIAG] DocumentManager.load: calling extractTextFromPdf()");
-        console.time("[DIAG] extractTextFromPdf");
         try {
           extracted = await extractTextFromPdf(buffer);
-          console.log("[DIAG] DocumentManager.load: extractTextFromPdf() OK");
         } catch (e) {
-          console.error("[DIAG] *** CATCH: extractTextFromPdf() threw ***");
-          console.error("[DIAG] Exception:", e);
-          console.error("[DIAG] Stack:", (e as Error).stack);
           throw e;
-        } finally {
-          console.timeEnd("[DIAG] extractTextFromPdf");
         }
         break;
   
@@ -218,14 +185,9 @@ export class DocumentManager {
         break;
   
       default:
-        console.error("[DIAG] *** THROW: Unsupported file type ***");
-        const err = new Error(`Unsupported file type: ${row.mime_type}`);
-        console.error("[DIAG] Exception:", err);
-        console.error("[DIAG] Stack:", err.stack);
-        throw err;
+        throw new Error(`Unsupported file type: ${row.mime_type}`);
     }
 
-    console.log("[DIAG] DocumentManager.load: building WorkspaceDocument");
     const document: WorkspaceDocument = {
       id: row.id,
       userId: row.owner_id,
@@ -240,9 +202,8 @@ export class DocumentManager {
     };
 
     this.cache.set(cacheKey, { document, cachedAt: Date.now() });
+    this.enforceMaxSize();
 
-    console.log("[DIAG] DocumentManager.load: SUCCESS, returning document");
-    console.timeEnd("[DIAG] DocumentManager.load total");
     return document;
   }
 

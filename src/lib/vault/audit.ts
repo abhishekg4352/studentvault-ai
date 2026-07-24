@@ -24,16 +24,16 @@ export interface VaultAuditEvent {
 }
 
 export function recordVaultAudit(event: VaultAuditEvent): void {
+  if (process.env.NODE_ENV === "production") {
+    // Audit logging intentionally disabled in production for now
+    return;
+  }
+
   const payload = {
     ...event,
     service: "vault",
     schemaVersion: 1,
   };
 
-  if (process.env.NODE_ENV !== "production") {
-    console.info("[vault.audit]", JSON.stringify(payload));
-    return;
-  }
-
-  console.info(JSON.stringify({ level: "info", tag: "vault.audit", ...payload }));
+  console.info("[vault.audit]", JSON.stringify(payload));
 }

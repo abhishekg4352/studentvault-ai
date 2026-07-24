@@ -15,7 +15,7 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { useLearningContext } from "@/components/learning/LearningProvider";
-import { computeProgress } from "@/components/learning/utils/progress";
+import { computeProgress } from "@/lib/learning/progress";
 
 const DIFFICULTY_LABEL: Record<string, string> = {
   beginner: "Beginner",

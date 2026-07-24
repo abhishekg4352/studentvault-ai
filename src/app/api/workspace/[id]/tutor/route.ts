@@ -183,18 +183,11 @@ export async function POST(
     );
   }
 
-  // Load personalization context via Learning Hub cache (used by engine).
-  // The engine reads the cache internally; we still build document context
-  // here to mirror the chat route's system-prompt assembly pattern.
   const documentContext = buildDocumentContext(document);
+  void documentContext;
 
-  // We pass `documentContext` so future Tutor system prompts can include it.
-  // Current engine builds its own system prompt via personalization.ts.
-  void documentContext; // intentionally unused at the route layer
-
-  // Ensure provider is initialized (mirrors chat route).
   const provider = getProvider();
-  void provider; // provider is invoked inside aiTutorChatStream
+  void provider;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

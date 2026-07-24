@@ -8,50 +8,14 @@ import {
   GraduationCap,
   HelpCircle,
   AlertTriangle,
-  RefreshCw,
 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { useWorkspace } from "@/hooks/useWorkspace";
+import { useWorkspaceContext } from "./WorkspaceProvider";
+import { ErrorState } from "./ErrorState";
+import { SummarySkeleton } from "./LoadingSkeletons";
 import type { SummaryResult } from "@/types/workspace";
-
-function SummarySkeleton() {
-  return (
-    <div className="grid gap-4">
-      {[BookOpen, Lightbulb, GraduationCap, HelpCircle].map((Icon, i) => (
-        <Card key={i}>
-          <CardHeader className="flex flex-row items-center gap-2 space-y-0 pb-3">
-            <Icon className="h-4 w-4 text-primary" />
-            <CardTitle className="h-5 w-32 animate-pulse rounded bg-muted" />
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-11/12" />
-            <Skeleton className="h-4 w-10/12" />
-          </CardContent>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
-function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <div className="mx-auto flex max-w-2xl flex-col items-center gap-3 py-16 text-center">
-      <div className="rounded-full bg-destructive/10 p-3 text-destructive">
-        <AlertTriangle className="h-5 w-5" />
-      </div>
-      <p className="text-sm text-destructive">{message}</p>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        <RefreshCw className="mr-2 h-4 w-4" />
-        Retry
-      </Button>
-    </div>
-  );
-}
 
 function SummaryView({ data }: { data: SummaryResult }) {
   const {
@@ -161,12 +125,12 @@ function SummaryView({ data }: { data: SummaryResult }) {
 }
 
 export function SummaryTab() {
-  const { runSummary, outputs } = useWorkspace();
+  const { outputs, runAction } = useWorkspaceContext();
   const cell = outputs.summary;
 
   useEffect(() => {
     if (cell.status === "idle") {
-      void runSummary();
+      void runAction("summary");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -184,7 +148,7 @@ export function SummaryTab() {
       <ErrorState
         message={cell.error ?? "Failed to generate summary"}
         onRetry={() => {
-          void runSummary({ regenerate: true });
+          void runAction("summary", { regenerate: true });
         }}
       />
     );
