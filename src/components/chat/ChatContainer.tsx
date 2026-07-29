@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Send, StopCircle, Sparkles, Bot, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,12 +13,17 @@ interface ChatContainerProps {
   tutorMode?: boolean;
 }
 
-export function ChatContainer({ documentId, tutorMode }: ChatContainerProps = {}) {
-  const { messages, isStreaming, error, send, stop, setTutorMode } = useChat(documentId);
+export function ChatContainer({
+  documentId,
+  tutorMode = false,
+}: ChatContainerProps = {}) {
+  const { messages, isStreaming, error, send, stop, setTutorMode } =
+    useChat(documentId);
 
   useEffect(() => {
-    setTutorMode(tutorMode ?? false);
-  }, [tutorMode, setTutorMode]);
+    setTutorMode(tutorMode);
+  }, [setTutorMode, tutorMode]);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -42,25 +47,12 @@ export function ChatContainer({ documentId, tutorMode }: ChatContainerProps = {}
     }
   };
 
-  const [providerLabel, setProviderLabel] = useState<string | null>(null);
-
-  useEffect(() => {
-    // Fetch provider info from a lightweight endpoint
-    fetch("/api/chat/provider")
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => {
-        if (data?.label) setProviderLabel(data.label);
-      })
-      .catch(() => {/* ignore */});
-  }, []);
-
   const subtitle = documentId
     ? "Chat with this document"
     : "Ask anything about your studies…";
 
   return (
     <div className="flex h-full flex-col bg-gradient-to-b from-background via-background to-primary/[0.02]">
-      {/* Header */}
       <header className="flex items-center gap-2 border-b border-border/50 frosted px-4 py-3 sm:px-6">
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
           <Sparkles className="h-4 w-4 text-primary" />
@@ -68,15 +60,15 @@ export function ChatContainer({ documentId, tutorMode }: ChatContainerProps = {}
         <h1 className="text-lg font-semibold">
           {documentId ? "Document Chat" : "AI Chat"}
         </h1>
-        {providerLabel && (
-          <span className="ml-auto rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
-            {providerLabel}
-          </span>
-        )}
+        <span className="ml-auto rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+          Ollama &middot; llama3.1:8b
+        </span>
       </header>
 
-      {/* Messages */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 scrollbar-thin">
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 scrollbar-thin"
+      >
         <div className="mx-auto flex max-w-3xl flex-col gap-4">
           {messages.length === 0 && (
             <div className="flex h-full flex-col items-center justify-center gap-4 py-20 text-center">
@@ -85,9 +77,13 @@ export function ChatContainer({ documentId, tutorMode }: ChatContainerProps = {}
               </div>
               <div>
                 <h2 className="text-xl font-semibold tracking-tight">
-                  {documentId ? "Ask about this document" : "How can I help you study today?"}
+                  {documentId
+                    ? "Ask about this document"
+                    : "How can I help you study today?"}
                 </h2>
-                <p className="mt-1 max-w-md text-sm text-muted-foreground">{subtitle}</p>
+                <p className="mt-1 max-w-md text-sm text-muted-foreground">
+                  {subtitle}
+                </p>
               </div>
             </div>
           )}
@@ -117,7 +113,9 @@ export function ChatContainer({ documentId, tutorMode }: ChatContainerProps = {}
                       : "bg-gradient-to-br from-card to-muted/50 text-foreground border border-border/40"
                   )}
                 >
-                  <p className="whitespace-pre-wrap break-words leading-relaxed">{m.content}</p>
+                  <p className="whitespace-pre-wrap break-words leading-relaxed">
+                    {m.content}
+                  </p>
                 </div>
                 {m.role === "user" && (
                   <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary">
@@ -139,7 +137,6 @@ export function ChatContainer({ documentId, tutorMode }: ChatContainerProps = {}
         </div>
       </div>
 
-      {/* Input */}
       <div className="border-t border-border/50 frosted px-4 py-3 sm:px-6">
         <div className="mx-auto flex max-w-3xl items-end gap-2">
           <Textarea

@@ -1,0 +1,69 @@
+{
+    "verified": {
+      "framework": "Next.js 15 App Router",
+      "language": "TypeScript (strict)",
+      "styling": "TailwindCSS + shadcn/ui",
+      "animations": "Framer Motion",
+      "backend": "Supabase (Auth, PostgreSQL, Storage)",
+      "aiProvider": "Ollama",
+      "aiModel": "llama3.1:8b",
+      "deployment": "Vercel (planned)"
+    },
+  
+    "inferred": {
+      "databaseTables": ["documents", "profiles", "workspace_outputs", "tutor_sessions"],
+      "storageBuckets": ["documents", "avatars"],
+      "rlsEnabled": true,
+      "primaryKeyTypes": "uuid",
+      "softDelete": "deleted_at + deleted_by columns on documents"
+    },
+  
+    "planned": {
+      "Quiz Engine": "pending",
+      "OCR": "pending",
+      "Voice Tutor": "pending",
+      "Mind Maps": "pending",
+      "Spaced Repetition": "pending",
+      "Study Planner": "pending",
+      "Stripe Payments": "pending (blocks v1.0)",
+      "Onboarding Flow": "pending (3 steps)",
+      "Analytics (PostHog)": "pending",
+      "Email Sequences": "pending",
+      "Error Monitoring (Sentry)": "pending"
+    },
+  
+    "partial": [
+      "Learning Hub",
+      "Settings",
+      "Profile",
+      "Previous Papers"
+    ],
+  
+    "current": {
+      "version": "0.81",
+      "feature": "AI Tutor",
+      "status": "UI delivered; install + smoke-test pending",
+      "lastUpdate": "2026-07-29",
+      "nextFeature": "Quiz Engine"
+    }
+  }
+   {
+   "planned": {
+-    "Quiz Engine": "pending",
+     ...
+   },
+
+   "completed": [
++    "Quiz Engine",
+     ...
+   ],
+
+   "current": {
+     "version": "0.9",
+-    "feature": "Quiz Engine",
++    "status": "shipped",
+     "lastUpdate": "2026-07-29",
+-    "nextFeature": "OCR"
++    "nextFeature": "OCR"
+   }
+ }

@@ -1,0 +1,36 @@
+{
+  "$comment": "All API routes + their UI consumers.",
+  "generatedAt": "2026-07-29T00:00:00Z",
+  "routes": [
+    {
+      "path": "/api/quiz/[id]",
+      "method": "POST",
+      "file": "src/app/api/quiz/[id]/route.ts",
+      "consumers": [
+        "src/components/workspace/quiz/QuizTab.tsx"
+      ],
+      "auth": "required"
+    },
+    {
+      "path": "/api/workspace/[id]",
+      "method": "POST",
+      "file": "src/app/api/workspace/[id]/route.ts",
+      "consumers": [
+        "src/components/workspace/SummaryTab.tsx",
+        "src/components/workspace/NotesTab.tsx",
+        "src/components/workspace/QuestionsTab.tsx",
+        "src/components/workspace/FlashcardsTab.tsx"
+      ],
+      "auth": "required"
+    },
+    {
+      "path": "/api/workspace/[id]/tutor",
+      "method": "POST",
+      "file": "src/app/api/workspace/[id]/tutor/route.ts",
+      "consumers": [
+        "src/components/workspace/TutorTab.tsx"
+      ],
+      "auth": "required"
+    }
+  ]
+}

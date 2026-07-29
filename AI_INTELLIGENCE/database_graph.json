@@ -1,0 +1,49 @@
+{
+  "$comment": "Database schema + relationships + cache flow.",
+  "generatedAt": "2026-07-29T00:00:00Z",
+  "tables": {
+    "documents": {
+      "primaryKey": "id (uuid)",
+      "columns": ["id", "owner_id", "title", "storage_path", "mime_type", "size_bytes", "created_at", "updated_at"],
+      "foreignKeys": { "owner_id": "auth.users.id" },
+      "rls": true,
+      "writtenBy": ["vault engine", "upload route"],
+      "readBy": ["DocumentManager.shared.load", "vault page", "workspace page"]
+    },
+    "workspace_outputs": {
+      "primaryKey": "id (uuid)",
+      "columns": ["id", "document_id", "user_id", "action", "content", "provider", "model", "created_at", "updated_at"],
+      "foreignKeys": {
+        "document_id": "documents.id",
+        "user_id": "auth.users.id"
+      },
+      "uniqueConstraints": ["(document_id, action)"],
+      "checkConstraint": "action IN ('summary','notes','questions','flashcards','learning_hub','ai_tutor','quiz')",
+      "rls": true,
+      "writtenBy": [
+        "summary engine",
+        "notes engine",
+        "questions engine",
+        "flashcards engine",
+        "learning_hub engine",
+        "tutor engine",
+        "quiz engine"
+      ],
+      "readBy": [
+        "learning_hub engine (reads 'learning_hub' action)",
+        "tutor engine (reads 'learning_hub' action for personalization)"
+      ]
+    },
+    "tutor_sessions": {
+      "primaryKey": "id (uuid)",
+      "columns": ["id", "user_id", "document_id", "mode", "title", "messages", "misconceptions", "created_at", "updated_at"],
+      "foreignKeys": {
+        "user_id": "auth.users.id",
+        "document_id": "documents.id"
+      },
+      "rls": true,
+      "writtenBy": ["tutor engine"],
+      "readBy": ["tutor engine", "tutor route"]
+    }
+  }
+}

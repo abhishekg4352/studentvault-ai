@@ -1,0 +1,44 @@
+{
+  "$comment": "API surface as the AI sees it. Endpoint → consumers → dependencies.",
+  "generatedAt": "2026-07-29T00:00:00Z",
+  "tree": {
+    "api": {
+      "/api/chat": {
+        "file": "src/app/api/chat/route.ts",
+        "method": "POST",
+        "auth": "required",
+        "consumers": ["ChatContainer (global)"],
+        "dependencies": ["getProvider"]
+      },
+      "/api/workspace/[id]": {
+        "file": "src/app/api/workspace/[id]/route.ts",
+        "method": "POST",
+        "auth": "required",
+        "ownership": "document.userId === user.id",
+        "consumers": ["SummaryTab", "NotesTab", "QuestionsTab", "FlashcardsTab"],
+        "dependencies": ["DocumentManager", "getProvider"]
+      },
+      "/api/workspace/[id]/chat": {
+        "file": "src/app/api/workspace/[id]/chat/route.ts",
+        "method": "POST",
+        "auth": "required",
+        "consumers": ["ChatTab"],
+        "dependencies": ["DocumentManager", "buildDocumentContext", "getProvider"]
+      },
+      "/api/workspace/[id]/tutor": {
+        "file": "src/app/api/workspace/[id]/tutor/route.ts",
+        "method": "POST",
+        "auth": "required",
+        "consumers": ["TutorTab"],
+        "dependencies": ["DocumentManager", "aiTutorChatStream", "tutor_sessions table"]
+      },
+      "/api/quiz/[id]": {
+        "file": "src/app/api/quiz/[id]/route.ts",
+        "method": "POST",
+        "auth": "required",
+        "consumers": ["QuizTab"],
+        "dependencies": ["DocumentManager", "generateQuiz", "workspace_outputs.cache"]
+      }
+    }
+  }
+}

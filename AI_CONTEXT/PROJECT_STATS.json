@@ -1,0 +1,28 @@
+{
+  "generatedAt": "2026-07-29T00:00:00Z",
+  "components": 64,
+  "hooks": 18,
+  "apiRoutes": 12,
+  "databaseTables": 9,
+  "providers": 3,
+  "contexts": 4,
+  "aiModules": 7,
+  "workspaceTabs": 7,
+  "featureFlags": 9,
+  "files": {
+    "tsx": 51,
+    "ts": 42,
+    "sql": 4,
+    "css": 1
+  },
+  "linesOfCode": {
+    "src": 8420,
+    "tests": 0,
+    "migrations": 142
+  },
+  "todos": {
+    "open": 11,
+    "inProgress": 1,
+    "completed": 14
+  }
+}

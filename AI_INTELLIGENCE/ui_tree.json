@@ -1,0 +1,47 @@
+{
+  "$comment": "Workspace UI tree as the AI sees it. Hierarchical component map.",
+  "generatedAt": "2026-07-29T00:00:00Z",
+  "tree": {
+    "root": "WorkspacePage",
+    "children": {
+      "Workspace": {
+        "file": "src/components/workspace/Workspace.tsx",
+        "children": {
+          "WorkspaceProvider": {
+            "file": "src/components/workspace/WorkspaceProvider.tsx",
+            "provides": ["document", "activeTab", "setActiveTab"],
+            "children": {
+              "WorkspaceHeader": { "file": "src/components/workspace/WorkspaceHeader.tsx" },
+              "WorkspaceTabs": {
+                "file": "src/components/workspace/WorkspaceTabs.tsx",
+                "children": {
+                  "SummaryTab": {},
+                  "ChatTab": {},
+                  "TutorTab": {
+                    "file": "src/components/workspace/TutorTab.tsx",
+                    "children": {
+                      "TutorProvider": {
+                        "children": ["TutorHeader", "TutorWelcome", "ChatContainer(tutorMode)", "FollowUpChips", "MisconceptionCard"]
+                      }
+                    }
+                  },
+                  "QuizTab": {
+                    "file": "src/components/workspace/quiz/QuizTab.tsx",
+                    "children": {
+                      "QuizProvider": {
+                        "children": ["QuizWelcome", "QuizActive", "QuizResults"]
+                      }
+                    }
+                  },
+                  "NotesTab": {},
+                  "QuestionsTab": {},
+                  "FlashcardsTab": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

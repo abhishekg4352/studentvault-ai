@@ -2,11 +2,12 @@ import { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
+import { getProvider } from "@/lib/ai/providers";
 import { DocumentManager } from "@/lib/workspace/document";
 import {
   aiTutorChatStream,
-  getSession,
   createSession,
+  getSession,
   listSessionsForDocument,
 } from "@/lib/tutor/engine";
 import type { TutorModeId } from "@/lib/tutor/constants";
@@ -15,178 +16,102 @@ import type { ChatChunk } from "@/types/chat";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function sseEncode(chunk: ChatChunk): string {
-  return `data: ${JSON.stringify(chunk)}\n\n`;
-}
+const sse = (c: ChatChunk) => `data: ${JSON.stringify(c)}\n\n`;
 
-interface TutorRequestBody {
-  messages?: Array<{ role: string; content: string }>;
-  documentId?: string;
-  sessionId?: string;
-  mode?: TutorModeId;
-  createNew?: boolean;
-}
-
-function jsonError(message: string, status: number): Response {
-  return new Response(JSON.stringify({ error: message }), {
+const jsonError = (msg: string, status: number) =>
+  new Response(JSON.stringify({ error: msg }), {
     status,
     headers: { "Content-Type": "application/json" },
   });
-}
 
-async function getAuthedUser(): Promise<
-  | { ok: true; supabase: ReturnType<typeof createServerClient>; userId: string }
-  | { ok: false }
-> {
-  const cookieStore = await cookies();
+const isTutorMode = (v: unknown): v is TutorModeId =>
+  v === "explain" ||
+  v === "socratic" ||
+  v === "practice" ||
+  v === "doubt" ||
+  v === "viva_lite";
+
+const getAuthedUser = async () => {
+  const store = await cookies();
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(
-          cookiesToSet: Array<{
-            name: string;
-            value: string;
-            options: {
-              httpOnly?: boolean;
-              maxAge?: number;
-              path?: string;
-              sameSite?: "lax" | "strict" | "none";
-              secure?: boolean;
-            };
-          }>
-        ) {
+        getAll: () => store.getAll(),
+        setAll: (cookiesToSet: { name: string; value: string; options?: Record<string, unknown> }[]) => {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
+              store.set(name, value, options)
             );
-          } catch {
-            // no-op for read-only contexts
-          }
+          } catch {}
         },
       },
     }
   );
-
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  if (!user) return { ok: false };
-  return { ok: true, supabase, userId: user.id };
-}
-
-function isTutorMode(value: unknown): value is TutorModeId {
-  return (
-    value === "explain" ||
-    value === "socratic" ||
-    value === "practice" ||
-    value === "doubt" ||
-    value === "viva_lite"
-  );
-}
+  return user ? { supabase, userId: user.id } : null;
+};
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-
-  if (!id) {
-    return jsonError("Missing workspace id", 400);
-  }
+  if (!id) return jsonError("Missing workspace id", 400);
 
   const auth = await getAuthedUser();
-  if (!auth.ok) {
-    return jsonError("Unauthorized", 401);
-  }
+  if (!auth) return jsonError("Unauthorized", 401);
 
-  let body: TutorRequestBody;
-  try {
-    body = (await req.json()) as TutorRequestBody;
-  } catch {
-    return jsonError("Invalid JSON body", 400);
-  }
+  const body = (await req.json().catch(() => null)) as {
+    messages?: Array<{ role: string; content: string }>;
+    sessionId?: string;
+    mode?: TutorModeId;
+    createNew?: boolean;
+  } | null;
+  if (!body) return jsonError("Invalid JSON body", 400);
 
   const document = await DocumentManager.shared.load(id);
-  if (!document) {
-    return jsonError("Workspace not found", 404);
-  }
-  if (document.userId !== auth.userId) {
-    return jsonError("Forbidden", 403);
-  }
+  if (!document) return jsonError("Workspace not found", 404);
+  if (document.userId !== auth.userId) return jsonError("Forbidden", 403);
 
-  // ---------------------------------------------------------------------
-  // Mode 1: list sessions for sidebar
-  // ---------------------------------------------------------------------
-  if (body.createNew === false && !body.sessionId && !Array.isArray(body.messages)) {
-    const sessions = await listSessionsForDocument(id);
-    return new Response(JSON.stringify({ sessions }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-
-  // ---------------------------------------------------------------------
-  // Mode 2: create new session
-  // ---------------------------------------------------------------------
   if (body.createNew === true) {
-    if (!isTutorMode(body.mode)) {
-      return jsonError("Invalid or missing mode", 400);
-    }
-    const session = await createSession({
-      documentId: id,
-      mode: body.mode,
-    });
-    if (!session) {
-      return jsonError("Failed to create session", 500);
-    }
-    return new Response(JSON.stringify({ session }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    });
+    if (!isTutorMode(body.mode)) return jsonError("Invalid mode", 400);
+    const session = await createSession({ documentId: id, mode: body.mode });
+    if (!session) return jsonError("Failed to create session", 500);
+    return Response.json({ session });
   }
 
-  // ---------------------------------------------------------------------
-  // Mode 3: streaming chat (send a message)
-  // ---------------------------------------------------------------------
-  if (!Array.isArray(body.messages) || body.messages.length === 0) {
-    return jsonError("messages must be a non-empty array", 400);
+  if (
+    body.createNew === false &&
+    !body.sessionId &&
+    !Array.isArray(body.messages)
+  ) {
+    const sessions = await listSessionsForDocument(id);
+    return Response.json({ sessions });
   }
 
-  if (!body.sessionId) {
-    return jsonError("sessionId is required for streaming", 400);
-  }
+  if (!body.sessionId) return jsonError("sessionId required", 400);
 
   const session = await getSession(body.sessionId);
-  if (!session) {
-    return jsonError("Session not found", 404);
-  }
-  if (session.userId !== auth.userId) {
-    return jsonError("Forbidden", 403);
-  }
-  if (session.documentId !== id) {
+  if (!session) return jsonError("Session not found", 404);
+  if (session.userId !== auth.userId) return jsonError("Forbidden", 403);
+  if (session.documentId !== id)
     return jsonError("Session does not belong to this document", 400);
+
+  const last = body.messages?.at(-1);
+  if (!last || last.role !== "user" || typeof last.content !== "string") {
+    return jsonError("last message must be a user message", 400);
   }
 
-  const last = body.messages[body.messages.length - 1];
-  if (!last || last.role !== "user" || typeof last.content !== "string") {
-    return jsonError(
-      "last message must be a user message with string content",
-      400
-    );
-  }
+  void getProvider();
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const encoder = new TextEncoder();
-      const send = (chunk: ChatChunk) =>
-        controller.enqueue(encoder.encode(sseEncode(chunk)));
-
+      const enc = new TextEncoder();
+      const send = (c: ChatChunk) => controller.enqueue(enc.encode(sse(c)));
       try {
         for await (const delta of aiTutorChatStream({
           sessionId: body.sessionId!,
@@ -196,8 +121,10 @@ export async function POST(
         }
         send({ type: "done" });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Unknown error";
-        send({ type: "error", error: message });
+        send({
+          type: "error",
+          error: err instanceof Error ? err.message : "Unknown error",
+        });
       } finally {
         controller.close();
       }

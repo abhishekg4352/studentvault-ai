@@ -1,0 +1,26 @@
+{
+  "$comment": "Function-level call graph. Shows runtime execution path.",
+  "generatedAt": "2026-07-29T00:00:00Z",
+  "entryPoints": {
+    "QuizTab.onClick": [
+      "QuizProvider.useEffect",
+      "fetch('/api/quiz/{uuid}')",
+      "api/quiz/[id]/route.ts:POST",
+      "authenticateVaultRequest",
+      "DocumentManager.shared.load",
+      "generateQuiz",
+      "readLearningHubSummary",
+      "calculateDifficulty",
+      "generateQuizPayload",
+      "getProvider.chat",
+      "workspace_outputs.upsert",
+      "Response.json"
+    ],
+    "api/quiz/[id]/route.ts:POST": [
+      "authenticateVaultRequest",
+      "DocumentManager.shared.load",
+      "generateQuiz",
+      "Response.json"
+    ]
+  }
+}

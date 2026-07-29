@@ -6,7 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "sync": "node scripts/sync.js",
+    "sync:manifest": "node scripts/generate-manifest.js",
+    "sync:graphs": "node scripts/generate-graphs.js",
+    "sync:stats": "node scripts/generate-stats.js",
+    "sync:complete": "node scripts/sync-context.js complete"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.17",
