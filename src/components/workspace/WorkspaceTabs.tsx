@@ -8,6 +8,7 @@ import {
   ListChecks,
   Layers,
   GraduationCap,
+  Sparkles,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -18,6 +19,7 @@ import { TutorTab } from "./TutorTab";
 import { NotesTab } from "./NotesTab";
 import { QuestionsTab } from "./QuestionsTab";
 import { FlashcardsTab } from "./FlashcardsTab";
+import { QuizTab } from "./quiz/QuizTab";
 import type { WorkspaceTabId } from "@/types/workspace";
 
 interface TabDefinition {
@@ -29,6 +31,7 @@ interface TabDefinition {
 const TABS: TabDefinition[] = [
   { id: "summary", label: "Summary", icon: BookOpen },
   { id: "chat", label: "Chat", icon: MessageSquare },
+  { id: "quiz", label: "Quiz", icon: Sparkles },
   { id: "ai_tutor", label: "AI Tutor", icon: GraduationCap },
   { id: "notes", label: "Notes", icon: NotepadText },
   { id: "questions", label: "Questions", icon: ListChecks },
@@ -70,6 +73,8 @@ export function WorkspaceTabs() {
           <SummaryTab />
         ) : activeTab === "chat" ? (
           <ChatTab />
+        ) : activeTab === "quiz" ? (
+          <QuizTab documentId={document.id} documentName={document.name} />
         ) : activeTab === "ai_tutor" ? (
           <TutorTab documentId={document.id} />
         ) : activeTab === "notes" ? (

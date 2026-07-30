@@ -41,7 +41,7 @@
 | **Database** | Supabase (PostgreSQL) |
 | **Auth** | Supabase Auth (email/password + Google OAuth) |
 | **Storage** | Supabase Storage (S3-compatible, RLS protected) |
-| **AI Providers** | Groq (default) / Ollama (local fallback) |
+| **AI Providers** | Groq (default) / OmniRoute / Ollama (local fallback) |
 | **AI Models** | llama-4-scout-17b-16e-instruct (Groq), llama3.2 (Ollama) |
 
 ---
@@ -90,9 +90,11 @@ cp .env.example .env.local
 | NEXT_PUBLIC_SITE_URL | Yes | http://localhost:3000 for dev |
 | SUPABASE_SERVICE_ROLE_KEY | Optional | For server-side admin operations |
 | GROQ_API_KEY | Optional | Groq API key for AI features |
+| OMNI_API_KEY | Optional | OmniRoute API key for AI features |
 | OLLAMA_HOST | Optional | Ollama host URL for local AI |
+| AI_PROVIDER | Optional | Force provider: `groq`, `omniroute`, or `ollama` |
 
-At least one AI provider (Groq or Ollama) must be configured for AI features.
+At least one AI provider (Groq, OmniRoute, or Ollama) must be configured for AI features.
 
 ### 3. Database setup
 

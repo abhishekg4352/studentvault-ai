@@ -2,6 +2,7 @@ export type WorkspaceTabId =
   | "learning_hub"
   | "summary"
   | "chat"
+  | "quiz"
   | "ai_tutor"
   | "notes"
   | "questions"

@@ -18,16 +18,42 @@ export async function getProvider(): Promise<AIProvider> {
   if (providerInit) return providerInit;
 
   providerInit = (async () => {
-    if (!process.env.GROQ_API_KEY && !process.env.OLLAMA_HOST) {
-      throw new Error("No AI provider configured. Set GROQ_API_KEY or OLLAMA_HOST.");
+    // Allow forcing a provider via AI_PROVIDER env var: 'groq' or 'ollama'
+    const forced = (process.env.AI_PROVIDER || "").toLowerCase();
+
+    if (
+      !process.env.GROQ_API_KEY &&
+      !process.env.OMNI_API_KEY &&
+      !process.env.OLLAMA_HOST &&
+      !forced
+    ) {
+      throw new Error(
+        "No AI provider configured. Set GROQ_API_KEY, OMNI_API_KEY, or OLLAMA_HOST, or set AI_PROVIDER."
+      );
     }
 
-    if (process.env.GROQ_API_KEY) {
-      const { GroqProvider } = await import("./groq");
-      provider = new GroqProvider();
-    } else {
+    if (forced === "ollama") {
       const { OllamaProvider } = await import("./ollama");
       provider = new OllamaProvider();
+    } else if (forced === "omniroute") {
+      const { OmnirouteProvider } = await import("./omniroute");
+      provider = new OmnirouteProvider();
+    } else if (forced === "groq") {
+      const { GroqProvider } = await import("./groq");
+      provider = new GroqProvider();
+    } else if (process.env.GROQ_API_KEY) {
+      const { GroqProvider } = await import("./groq");
+      provider = new GroqProvider();
+    } else if (process.env.OMNI_API_KEY) {
+      const { OmnirouteProvider } = await import("./omniroute");
+      provider = new OmnirouteProvider();
+    } else if (process.env.OLLAMA_HOST) {
+      const { OllamaProvider } = await import("./ollama");
+      provider = new OllamaProvider();
+    } else {
+      throw new Error(
+        "No AI provider configured. Set GROQ_API_KEY, OMNI_API_KEY, or OLLAMA_HOST, or set AI_PROVIDER."
+      );
     }
 
     return provider;
