@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Calculator,
+  Calendar,
   CalendarCheck,
   FileStack,
   FolderLock,
@@ -12,6 +13,7 @@ import {
   Menu,
   X,
   Sparkles,
+  Timer,
 } from "lucide-react";
 import { useState } from "react";
 import { signOut } from "@/app/(auth)/actions";
@@ -31,18 +33,22 @@ import type { Profile } from "@/lib/supabase/types";
 
 const iconMap = {
   LayoutDashboard,
+  Calendar,
   FolderLock,
   FileStack,
   CalendarCheck,
   Calculator,
+  Timer,
 };
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: "LayoutDashboard" as const },
+  { href: "/tasks", label: "Tasks", icon: "Calendar" as const },
   { href: "/vault", label: "Resource Vault", icon: "FolderLock" as const },
   { href: "/papers", label: "Previous Papers", icon: "FileStack" as const },
   { href: "/tools/attendance", label: "Attendance", icon: "CalendarCheck" as const },
   { href: "/tools/gpa", label: "GPA Calculator", icon: "Calculator" as const },
+  { href: "/tools/pomodoro", label: "Pomodoro", icon: "Timer" as const },
 ];
 
 export function AppSidebar({

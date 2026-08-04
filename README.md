@@ -16,6 +16,7 @@
 | :card_index_dividers: **Previous Papers Hub** | Browse, upload, and share past exam papers by subject, course, and semester |
 | :spiral_calendar: **Attendance Calculator** | Track attendance percentage and calculate how many classes you can safely miss |
 | :abacus: **GPA Calculator** | Calculate semester and cumulative GPA with multiple grading scales |
+| :timer: **Pomodoro Timer** | Focus with timed study sessions and breaks — 25-minute sprints with short and long breaks |
 | :robot: **AI Workspace** | Per-document AI tools: summaries, flashcards, practice questions, structured notes |
 | :speech_balloon: **Document Chat** | Ask questions about your documents grounded in your uploaded content |
 | :graduation_cap: **AI Tutor** | Multi-mode tutoring (Explain, Socratic, Practice, Doubt) with misconception tracking |
