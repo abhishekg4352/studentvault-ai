@@ -1,23 +1,26 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+
+import { createRoute, notFound, RATE_LIMITS } from "@/lib/api";
 import { deleteAnnotation } from "@/lib/workspace/annotations";
-import { jsonError, jsonOk } from "@/lib/response";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string; annotationId: string }> }
-): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
+const paramsSchema = z.object({
+  id: z.string().uuid(),
+  annotationId: z.string().uuid(),
+});
 
-  const { annotationId } = await params;
-  const ok = await deleteAnnotation(user.id, annotationId);
-  if (!ok) return jsonError("Annotation not found", 404);
-  return jsonOk({ deleted: true });
-}
+/** DELETE /api/workspace/[id]/annotations/[annotationId] */
+export const DELETE = createRoute({
+  params: paramsSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params }) => {
+    // deleteAnnotation scopes by owner, so another user's annotation is not
+    // found rather than forbidden.
+    const ok = await deleteAnnotation(userId, params.annotationId);
+    if (!ok) throw notFound("Annotation not found");
+    return jsonOk({ deleted: true });
+  },
+});

@@ -4,7 +4,7 @@ import { createRoute, notFound, RATE_LIMITS, upstreamFailure } from "@/lib/api";
 import { uuidParams } from "@/lib/api/schemas";
 import { PRODUCT_LIMITS } from "@/config/product-limits";
 import { logError } from "@/lib/logger";
-import { listComments, createComment } from "@/lib/workspace/comments";
+import { listComments, createComment, canComment } from "@/lib/workspace/comments";
 import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
@@ -42,33 +42,12 @@ export const POST = createRoute({
   params: uuidParams,
   body: createSchema,
   rateLimit: RATE_LIMITS.standard,
-  handler: async ({ supabase, userId, params, body }) => {
-    // The insert policy on workspace_comments only checks the author, so it
-    // would happily accept a comment against a document the caller cannot see.
-    // Accessibility is therefore checked here: owned outright, or a resource
-    // shared with them.
-    const { data: owned } = await supabase
-      .from("documents")
-      .select("id")
-      .eq("id", params.id)
-      .eq("owner_id", userId)
-      .maybeSingle();
-
-    const accessible =
-      owned ??
-      (
-        await supabase
-          .from("resources")
-          .select("id")
-          .eq("document_id", params.id)
-          .is("deleted_at", null)
-          .or("share_scope.in.(public,class,university,friends)")
-          .maybeSingle()
-      ).data;
-
+  handler: async ({ userId, params, body }) => {
     // 404 rather than 403 — a document the caller cannot reach should not be
     // distinguishable from one that does not exist.
-    if (!accessible) throw notFound("Document not accessible");
+    if (!(await canComment(userId, params.id))) {
+      throw notFound("Document not accessible");
+    }
 
     const comment = await createComment(userId, {
       documentId: params.id,

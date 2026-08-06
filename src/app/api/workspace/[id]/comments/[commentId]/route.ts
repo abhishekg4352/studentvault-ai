@@ -1,23 +1,26 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+
+import { createRoute, notFound, RATE_LIMITS } from "@/lib/api";
 import { deleteComment } from "@/lib/workspace/comments";
-import { jsonError, jsonOk } from "@/lib/response";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string; commentId: string }> }
-): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
+const paramsSchema = z.object({
+  id: z.string().uuid(),
+  commentId: z.string().uuid(),
+});
 
-  const { commentId } = await params;
-  const ok = await deleteComment(user.id, commentId);
-  if (!ok) return jsonError("Comment not found", 404);
-  return jsonOk({ deleted: true });
-}
+/** DELETE /api/workspace/[id]/comments/[commentId] */
+export const DELETE = createRoute({
+  params: paramsSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params }) => {
+    // deleteComment scopes by author, so another user's comment is simply not
+    // found rather than forbidden.
+    const ok = await deleteComment(userId, params.commentId);
+    if (!ok) throw notFound("Comment not found");
+    return jsonOk({ deleted: true });
+  },
+});
