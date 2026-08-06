@@ -14,10 +14,13 @@ export { createRoute, type RouteContext, type RouteConfig } from "./route";
 export { assertOwner, assertDocumentOwner } from "./ownership";
 export {
   ApiError,
+  conflict,
+  forbidden,
   invalidInput,
   notFound,
   rateLimited,
   unauthorized,
+  unprocessable,
   upstreamFailure,
   type ApiErrorCode,
 } from "./errors";

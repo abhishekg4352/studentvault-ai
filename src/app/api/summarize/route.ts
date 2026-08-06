@@ -1,5 +1,13 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+
+import {
+  createRoute,
+  assertDocumentOwner,
+  RATE_LIMITS,
+  unprocessable,
+  upstreamFailure,
+} from "@/lib/api";
+import { logError } from "@/lib/logger";
 import { downloadPdfFromStorage } from "@/lib/pdf/storage";
 import { extractTextFromPdf } from "@/lib/pdf/extract";
 import { getProvider } from "@/lib/ai/providers";
@@ -9,10 +17,19 @@ import {
   SUMMARIZE_SYSTEM_PROMPT,
   buildSummarizeUserPrompt,
 } from "@/lib/ai/prompts/summarize";
-import { jsonError, jsonOk } from "@/lib/response";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const bodySchema = z.object({
+  documentId: z.string().uuid("documentId must be a valid id"),
+});
+
+interface SummarizableDocument {
+  storage_path: string | null;
+  mime_type: string | null;
+}
 
 function parseSummaryJson(raw: string): {
   summary: string;
@@ -30,97 +47,84 @@ function parseSummaryJson(raw: string): {
   };
 }
 
-export async function POST(req: NextRequest): Promise<Response> {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return jsonError("Unauthorized", 401);
-  }
-
-  let body: { documentId: string };
-  try {
-    body = (await req.json()) as { documentId: string };
-  } catch {
-    return jsonError("Invalid JSON body");
-  }
-
-  if (!body.documentId || typeof body.documentId !== "string") {
-    return jsonError("documentId is required");
-  }
-
-  // Look up the document, verify ownership, then derive storage path server-side
-  const { data: doc, error: docError } = await supabase
-    .from("documents")
-    .select("storage_path, mime_type, owner_id")
-    .eq("id", body.documentId)
-    .single<{ storage_path: string | null; mime_type: string | null; owner_id: string }>();
-
-  if (docError || !doc) {
-    return jsonError("Document not found", 404);
-  }
-
-  if (doc.owner_id !== user.id) {
-    return jsonError("Forbidden", 403);
-  }
-
-  if (doc.mime_type !== "application/pdf") {
-    return jsonError("Only PDF documents can be summarized", 422);
-  }
-
-  let pdfBuffer: Buffer;
-  try {
-    pdfBuffer = await downloadPdfFromStorage(doc.storage_path!);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to download PDF";
-    return jsonError(msg, 404);
-  }
-
-  let extracted;
-  try {
-    extracted = await extractTextFromPdf(pdfBuffer);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to extract PDF text";
-    return jsonError(msg, 422);
-  }
-
-  if (!extracted.text || extracted.text.length < 20) {
-    return jsonError(
-      "PDF appears to be empty or contains no extractable text (may be scanned/image-based).",
-      422
+/** POST /api/summarize — summarise a PDF the caller owns. */
+export const POST = createRoute({
+  body: bodySchema,
+  rateLimit: RATE_LIMITS.ai,
+  handler: async ({ supabase, userId, body }) => {
+    // Ownership is asserted before the storage path is read, so the path is
+    // always derived server-side from a row the caller owns. A document that
+    // exists but belongs to someone else raises 404, not 403, so ids stay
+    // non-enumerable.
+    const doc = await assertDocumentOwner<SummarizableDocument>(
+      supabase,
+      body.documentId,
+      userId,
+      "storage_path, mime_type"
     );
-  }
 
-  let fullRaw = "";
-  try {
-    const provider = await getProvider();
-    const userPrompt = buildSummarizeUserPrompt(extracted.text, extracted.truncated);
-
-    for await (const delta of provider.chat(
-      [{ role: "user", content: userPrompt }],
-      { system: SUMMARIZE_SYSTEM_PROMPT, temperature: 0.3, format: "json" }
-    )) {
-      fullRaw += delta;
+    if (doc.mime_type !== "application/pdf") {
+      throw unprocessable("Only PDF documents can be summarized");
     }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to call AI provider";
-    return jsonError(msg, 502);
-  }
 
-  let parsed;
-  try {
-    parsed = parseSummaryJson(fullRaw);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to parse AI response";
-    return jsonError(msg, 502);
-  }
+    if (!doc.storage_path) {
+      throw unprocessable("This document has no stored file to summarize");
+    }
 
-  return jsonOk({
-    ...parsed,
-    truncated: extracted.truncated,
-    sourceChars: extracted.sourceChars,
-  });
-}
+    let pdfBuffer: Buffer;
+    try {
+      pdfBuffer = await downloadPdfFromStorage(doc.storage_path);
+    } catch (err) {
+      logError("summarize:download", err);
+      throw upstreamFailure("Could not read the stored file. Please try again.");
+    }
+
+    let extracted;
+    try {
+      extracted = await extractTextFromPdf(pdfBuffer);
+    } catch (err) {
+      logError("summarize:extract", err);
+      throw unprocessable("Could not read text from this PDF.");
+    }
+
+    if (!extracted.text || extracted.text.length < 20) {
+      throw unprocessable(
+        "PDF appears to be empty or contains no extractable text (may be scanned/image-based)."
+      );
+    }
+
+    let fullRaw = "";
+    try {
+      const provider = await getProvider();
+      const userPrompt = buildSummarizeUserPrompt(
+        extracted.text,
+        extracted.truncated
+      );
+
+      for await (const delta of provider.chat(
+        [{ role: "user", content: userPrompt }],
+        { system: SUMMARIZE_SYSTEM_PROMPT, temperature: 0.3, format: "json" }
+      )) {
+        fullRaw += delta;
+      }
+    } catch (err) {
+      // Provider errors can carry keys, endpoints and quota details.
+      logError("summarize:provider", err);
+      throw upstreamFailure("Could not reach the AI provider. Please try again.");
+    }
+
+    let parsed;
+    try {
+      parsed = parseSummaryJson(fullRaw);
+    } catch (err) {
+      logError("summarize:parse", err);
+      throw upstreamFailure("The AI returned an unusable summary. Please try again.");
+    }
+
+    return jsonOk({
+      ...parsed,
+      truncated: extracted.truncated,
+      sourceChars: extracted.sourceChars,
+    });
+  },
+});
