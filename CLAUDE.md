@@ -22,14 +22,28 @@ trading architecture for short-term speed.
 ```bash
 npm run dev            # next dev
 npm run build          # next build
-npx tsc --noEmit       # typecheck (no dedicated script yet)
+npm run typecheck      # tsc --noEmit
+npm test               # vitest run
+npm run test:watch     # vitest
 npx next lint          # lint — must stay at zero warnings
 npx supabase db push   # apply migrations in supabase/migrations/
 ```
 
-There is **no test framework installed** (no jest/vitest/playwright). Do not claim
-code is "tested" — verify with typecheck, lint, build, and manual runs. Adding test
-infrastructure is open technical debt.
+Vitest covers pure logic only — there are no component, E2E, or **RLS policy**
+tests yet. Since RLS is the sole authorization layer, never treat a green suite as
+evidence that authorization works. See `docs/TESTING.md`.
+
+## Building API routes
+
+Authenticated routes use `createRoute` from `@/lib/api`, which applies auth, rate
+limiting, zod validation and error handling in one place so none can be forgotten
+per-route. Handlers throw typed errors (`invalidInput`, `notFound`,
+`upstreamFailure`); the wrapper converts them and logs anything unexpected as a
+generic 500 so internals never reach the client.
+
+Authentication is not authorization — a handler loading a resource by id must
+still call `assertOwner` / `assertDocumentOwner`. Rate-limit anything that calls a
+model with `RATE_LIMITS.ai`. See `docs/API.md`.
 
 ## Security model — read before touching data access
 
@@ -167,7 +181,15 @@ significant architectural decision.
   15 files have no external references) coexists with `src/components/workspace-v2/`
   (wired into `src/app/(app)/workspace/[id]/page.tsx`). Consolidate; don't extend the
   legacy one.
-- **No test infrastructure.**
+- **No RLS policy tests**, and no component or E2E tests. Authorization is
+  entirely unverified by automation.
+- **Most routes predate `createRoute`** — 31 of 40 still call `auth.getUser()`
+  directly and only the AI paper route is rate limited. Migrate routes as you
+  touch them; never add a new one the old way.
+- **Two response shapes in circulation** — `@/lib/response` nests under `data`,
+  `@/lib/vault/ownership` spreads. Prefer the former.
+- **Rate limiting is per-instance** (in-memory). Needs a shared store for a hard
+  ceiling in production — see `src/lib/api/rate-limit.ts`.
 - **Tutor session store relies on RLS alone** (see Security rule 3).
 - **`student_profile` has no history and no age/consent state** — see
   `docs/ROADMAP.md` (Profile v2).

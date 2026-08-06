@@ -2,49 +2,51 @@
 
 ## Current state
 
-**There is no test framework installed.** No jest, vitest, playwright, or cypress;
-no `test` script. This is the largest quality gap in the project and it is tracked
-as blocking work in `ROADMAP.md`.
-
-Until it is closed, never describe code as "tested". The honest phrasing is
-"typechecks, lints, and builds clean" — which is a much weaker claim.
-
-## What we have today
+**Vitest is installed** and covers pure logic. There is no component, E2E, or
+database-level testing yet.
 
 ```bash
-npx tsc --noEmit     # types
-npx next lint        # zero warnings required
-npm run build        # catches prerender/runtime issues the compiler misses
+npm test           # vitest run
+npm run test:watch # vitest
+npm run typecheck  # tsc --noEmit
+npx next lint      # zero warnings required
+npm run build      # catches prerender/runtime issues the compiler misses
 ```
 
-These catch real breakage — a clean build genuinely rules out a large class of
-defects — but they cannot catch wrong behaviour: a bad score calculation, a broken
-RLS policy, a fallback chain that skips a provider.
+Test files live beside the code as `*.test.ts`. Config is `vitest.config.ts`,
+which maps the `@/` alias and stubs the `server-only` package so server modules
+can be imported directly.
 
-## Proposed stack
+### Covered today
+
+| Area | File |
+|---|---|
+| Rate limiting — limits, windows, per-key isolation, expiry | `src/lib/api/rate-limit.test.ts` |
+| Task date/recurrence maths — local time, DST, leap years | `src/lib/tasks/types.test.ts` |
+
+A clean typecheck, lint, and build rule out a large class of breakage, but they
+cannot catch wrong behaviour — a bad score calculation, a broken RLS policy, a
+fallback chain that skips a provider. That is what the suite is for.
+
+## Remaining gaps, in priority order
 
 | Layer | Tool | Scope |
 |---|---|---|
-| Unit | **Vitest** | Pure logic in `src/lib/` — quiz scoring, difficulty planning, outline parsing, date/recurrence maths |
-| Component | **Vitest + Testing Library** | The four UI states, accessibility roles |
-| E2E | **Playwright** | Signup → onboarding → upload → workspace → quiz |
-| Database | **pgTAP** or seeded integration tests | RLS policies |
+| Database | seeded integration tests or pgTAP | **RLS policies — highest priority** |
+| Unit | Vitest | Quiz scoring, difficulty planning, outline parsing |
+| Component | Vitest + Testing Library | The four UI states, accessibility roles |
+| E2E | Playwright | Signup → onboarding → upload → workspace → quiz |
 
-Vitest over Jest: native ESM and TypeScript, far less configuration with Next 15.
-
-## Priority order
-
-1. **RLS policy tests.** Authorization is entirely enforced by database policies. A
-   policy regression is a data breach, and nothing currently guards against one.
-   The test is simple and high value: as user A, attempt to read user B's rows in
-   every table and assert zero results.
-2. **Pure logic in `src/lib/`.** No mocking needed, immediate value — quiz scoring,
-   difficulty planning, attendance maths, task recurrence.
-3. **Provider fallback.** Assert the chain advances when a provider fails before
+1. **RLS policy tests.** Authorization is enforced *entirely* by database
+   policies, so a policy regression is a data breach and nothing currently
+   guards against one. The test is simple and high value: as user A, attempt to
+   read user B's rows in every table and assert zero results. This needs a test
+   Supabase project, which is why it is not done yet.
+2. **Provider fallback.** Assert the chain advances when a provider fails before
    emitting tokens, rethrows once tokens have streamed, and that a failed init
    isn't cached.
-4. **One E2E happy path**, to catch integration breakage.
-5. Component tests for the four states.
+3. **Route validation.** Assert each zod schema rejects the payloads it should.
+4. One E2E happy path, then component tests for the four states.
 
 ## What to test
 

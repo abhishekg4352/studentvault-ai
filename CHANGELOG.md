@@ -9,6 +9,20 @@ project has not yet cut a versioned release.
 
 ### Added
 
+- **API foundation (`src/lib/api/`).** `createRoute` composes authentication,
+  rate limiting, zod validation and error handling so no route can ship missing
+  one of them. Handlers throw typed `ApiError`s; anything unexpected is logged
+  and returned as a generic 500 so internals never reach the client. Unified
+  ownership assertion (`assertOwner` / `assertDocumentOwner`) replaces the two
+  competing helpers and reuses the caller's Supabase client instead of
+  constructing its own.
+- **Rate limiting.** Fixed-window limiter behind a `RateLimitStore` interface,
+  with presets (`ai`, `upload`, `standard`). The default store is in-memory and
+  therefore per-instance; swap in Redis or Postgres for a hard ceiling.
+- **Test infrastructure.** Vitest with `npm test` / `npm run test:watch`, plus a
+  `typecheck` script. 28 tests covering the rate limiter and the task
+  date/recurrence maths (local time, DST transitions, leap years).
+
 - **Student profile and onboarding** — education level, class, board, stream,
   degree, competitive exam and career goal, with a guided onboarding wizard and
   role resolution.
@@ -44,6 +58,12 @@ project has not yet cut a versioned release.
 - **Unauthenticated AI endpoint (security).** `/api/test-groq` spent Groq credits on
   every unauthenticated GET; it now carries the same `NODE_ENV` guard as the other
   debug routes.
+- **`/api/papers/generate` was unmetered and leaked provider errors.** The most
+  expensive endpoint in the product had no rate limit, so a single script could
+  drain the AI budget; it now uses `RATE_LIMITS.ai`. Raw provider errors — which
+  can carry endpoint and quota details — were returned to the client and are now
+  logged server-side behind a generic message. Its 25 lines of hand-rolled
+  validation are replaced by a zod schema.
 - **Every task insert failed on a fresh database.** `academic_tasks` is created by
   two migrations with incompatible shapes. On a fresh database the older definition
   wins, carrying NOT NULL constraints the simple-tasks model doesn't satisfy:

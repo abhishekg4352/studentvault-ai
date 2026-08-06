@@ -3,26 +3,59 @@
 Route handlers live in `src/app/api/`. Form-driven mutations use Server Actions
 instead; server-rendered reads happen directly in Server Components.
 
-## Conventions
+## Build routes with `createRoute`
+
+`src/lib/api/` is the API foundation. Authenticated routes should be built with
+`createRoute`, which applies authentication, rate limiting, input validation and
+error handling in one place so none of them can be forgotten per-route.
+
+```ts
+import { z } from "zod";
+import { createRoute, RATE_LIMITS, assertDocumentOwner } from "@/lib/api";
+
+export const POST = createRoute({
+  params: z.object({ id: z.string().uuid() }),
+  body: z.object({ content: z.string().trim().min(1).max(4000) }),
+  rateLimit: RATE_LIMITS.ai,
+  handler: async ({ supabase, userId, body, params }) => {
+    const doc = await assertDocumentOwner(supabase, params.id, userId);
+    // ...
+  },
+});
+```
+
+- **Every wrapped route authenticates** — there is no `auth: false` option, so a
+  route cannot silently ship unauthenticated. Genuinely public routes simply
+  don't use the wrapper, which makes them obvious in review.
+- **Authentication is not authorization.** A handler that loads a resource by id
+  must still call `assertOwner` / `assertDocumentOwner`. RLS is the backstop, not
+  the plan — see `SECURITY.md`.
+- Handlers signal failure by **throwing** a typed error (`invalidInput`,
+  `notFound`, `upstreamFailure`, …). The wrapper converts it to the standard
+  shape; anything unexpected is logged and returned as a generic 500 so
+  internals never reach the client.
+- Rate limiting defaults to `RATE_LIMITS.standard`. Pass `RATE_LIMITS.ai` on
+  anything that calls a model, `RATE_LIMITS.upload` for file intake, or `null` to
+  opt out deliberately.
+
+### Response shape
+
+```
+{ "ok": true,  "data": ... }
+{ "ok": false, "error": "message" }
+```
+
+Helpers live in `src/lib/response.ts`. Note that
+`src/lib/vault/ownership.ts` still exports an older `jsonOk` that spreads its
+argument (`{ok: true, ...data}`) rather than nesting it under `data` — routes
+using it have not been migrated yet. Prefer `@/lib/response`.
+
+### Other conventions
 
 - `export const runtime = "nodejs"` and `export const dynamic = "force-dynamic"`
   on handlers that touch auth or the database.
-- Dynamic params are a **Promise** in Next.js 15: `{ params }: { params: Promise<{ id: string }> }`.
-- JSON errors are `{ "error": "message" }` with a meaningful status.
-- Validate request bodies before use; never trust client input.
-
-### Mandatory auth + ownership shape
-
-```ts
-const auth = await authenticateVaultRequest();
-if (!auth.ok) return jsonError(auth.error, auth.status);
-
-const owned = await assertDocumentOwner(id, auth.userId);
-if (!owned.ok) return jsonError(owned.error, owned.status);
-```
-
-Reference: `src/app/api/documents/[id]/download/route.ts`. RLS is the backstop,
-not the plan — see `SECURITY.md`.
+- Dynamic params are a **Promise** in Next.js 15; `createRoute` awaits and
+  validates them for you.
 
 ### Status codes
 

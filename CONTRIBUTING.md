@@ -60,12 +60,15 @@ The body explains **why**, not what. Each commit should build on its own.
 ## Before opening a PR
 
 ```bash
-npx tsc --noEmit && npx next lint && npm run build
+npm run typecheck && npx next lint && npm test && npm run build
 ```
 
 - Lint must be at **zero warnings**, not "only warnings".
-- Work through the manual checklist in [docs/TESTING.md](docs/TESTING.md) — there is
-  no automated test suite yet, so this is the only safety net.
+- New API routes must use `createRoute` from `@/lib/api` — never hand-roll auth,
+  validation, or error handling. See [docs/API.md](docs/API.md).
+- Work through the manual checklist in [docs/TESTING.md](docs/TESTING.md). The
+  suite covers pure logic only; there are no RLS, component, or E2E tests, so
+  manual verification is still the main safety net for authorization.
 - Verify migrations against a **fresh** database, not just your existing one.
 - Update the docs your change affects, and add a `CHANGELOG.md` entry.
 - Write an ADR in `docs/adr/` for any significant architectural decision.
