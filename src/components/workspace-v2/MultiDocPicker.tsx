@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { MAX_MULTI_CHAT_DOCUMENTS } from "@/lib/constants";
 
 // ============================================================================
 // MultiDocPicker — lets the student open several documents side by side
@@ -117,14 +118,26 @@ export function MultiDocPicker({ currentDocumentId, selected, onToggle }: MultiD
               ) : (
                 options.map((opt) => {
                   const isSelected = selected.includes(opt.id);
+                  // Every selected document is concatenated into one prompt, so
+                  // the server caps the count. Disable further selection at the
+                  // limit rather than letting the request fail with a 400.
+                  const atLimit =
+                    !isSelected && selected.length >= MAX_MULTI_CHAT_DOCUMENTS;
                   return (
                     <button
                       key={opt.id}
                       type="button"
                       onClick={() => onToggle(opt.id)}
+                      disabled={atLimit}
+                      title={
+                        atLimit
+                          ? `You can combine up to ${MAX_MULTI_CHAT_DOCUMENTS} documents at once.`
+                          : undefined
+                      }
                       className={cn(
                         "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors",
-                        isSelected ? "bg-primary/10" : "hover:bg-muted/60"
+                        isSelected ? "bg-primary/10" : "hover:bg-muted/60",
+                        atLimit && "cursor-not-allowed opacity-40 hover:bg-transparent"
                       )}
                     >
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10">
@@ -147,7 +160,9 @@ export function MultiDocPicker({ currentDocumentId, selected, onToggle }: MultiD
 
             <div className="border-t border-border/50 p-2">
               <p className="px-2 py-1 text-[10px] text-muted-foreground">
-                The AI answers using all selected documents together.
+                {selected.length >= MAX_MULTI_CHAT_DOCUMENTS
+                  ? `Maximum ${MAX_MULTI_CHAT_DOCUMENTS} documents selected.`
+                  : "The AI answers using all selected documents together."}
               </p>
               <Button
                 type="button"

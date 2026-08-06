@@ -1,85 +1,61 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+
+import { createRoute, RATE_LIMITS, notFound } from "@/lib/api";
+import {
+  chatMessagesSchema,
+  endsWithUserMessage,
+  LAST_MESSAGE_RULE,
+} from "@/lib/api/schemas";
 import { getProvider } from "@/lib/ai/providers";
+import { MAX_MULTI_CHAT_DOCUMENTS } from "@/lib/constants";
+import { logError } from "@/lib/logger";
 import { DocumentManager } from "@/lib/workspace/document";
 import { buildDocumentContext } from "@/lib/workspace/context";
 import { SYSTEM_PROMPT } from "@/lib/ai/prompts/system";
-import { jsonError, sseEncode } from "@/lib/response";
-import type { ChatChunk, ChatMessage } from "@/types/chat";
+import { sseEncode, SSE_HEADERS } from "@/lib/response";
+import type { ChatChunk } from "@/types/chat";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface MultiChatRequest {
-  ok: true;
-  documentIds: string[];
-  messages: ChatMessage[];
-}
+const bodySchema = z
+  .object({
+    // Previously unbounded — a caller could pass any number of ids and every
+    // one was concatenated into the prompt. MultiDocPicker enforces the same
+    // ceiling so users are stopped in the UI rather than by a 400.
+    documentIds: z
+      .array(z.string().uuid())
+      .min(1)
+      .max(MAX_MULTI_CHAT_DOCUMENTS),
+    messages: chatMessagesSchema,
+  })
+  .refine(endsWithUserMessage, LAST_MESSAGE_RULE);
 
-type MultiChatValidation = MultiChatRequest | { ok: false; message: string };
-
-function validateBody(raw: unknown): MultiChatValidation {
-  if (!raw || typeof raw !== "object") return { ok: false, message: "Invalid JSON body" };
-  const obj = raw as Record<string, unknown>;
-  if (!Array.isArray(obj.documentIds) || obj.documentIds.length === 0) {
-    return { ok: false, message: "documentIds must be a non-empty array" };
-  }
-  if (!Array.isArray(obj.messages) || obj.messages.length === 0) {
-    return { ok: false, message: "messages must be a non-empty array" };
-  }
-  for (const m of obj.messages) {
-    if (!m || typeof m !== "object") return { ok: false, message: "Invalid message" };
-    const msg = m as Record<string, unknown>;
-    if (msg.role !== "user" && msg.role !== "assistant" && msg.role !== "system") {
-      return { ok: false, message: "Invalid message role" };
-    }
-    if (typeof msg.content !== "string") return { ok: false, message: "Invalid message content" };
-  }
-  return {
-    ok: true,
-    documentIds: obj.documentIds as string[],
-    messages: obj.messages as ChatMessage[],
-  };
-}
-
-export async function POST(req: NextRequest): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
-
-  const rawBody = await req.json().catch(() => null);
-  const validation = validateBody(rawBody);
-  if (!validation.ok) return jsonError(validation.message, 400);
-
-  // Load every selected document, verifying ownership.
-  const documents = [];
-  const missing: string[] = [];
-  for (const id of validation.documentIds) {
-    const doc = await DocumentManager.shared.load(id);
-    if (!doc || doc.userId !== user.id) {
-      missing.push(id);
-      continue;
-    }
-    documents.push(doc);
-  }
-
-  if (documents.length === 0) {
-    return jsonError(
-      missing.length > 0
-        ? "None of the selected documents are accessible"
-        : "No documents loaded",
-      404
+/** POST /api/workspace/multi-chat — chat grounded in several documents (SSE). */
+export const POST = createRoute({
+  body: bodySchema,
+  rateLimit: RATE_LIMITS.ai,
+  handler: async ({ userId, body }) => {
+    // Loaded in parallel — these are independent reads, and serialising them
+    // made latency scale with the number of selected documents.
+    const loaded = await Promise.all(
+      body.documentIds.map((id) => DocumentManager.shared.load(id))
     );
-  }
 
-  const contextBlocks = documents
-    .map((d) => buildDocumentContext(d))
-    .join("\n\n");
+    // Silently drop anything the caller doesn't own; RLS already hides those
+    // rows, so a foreign id simply resolves to null.
+    const documents = loaded.filter(
+      (doc): doc is NonNullable<typeof doc> => !!doc && doc.userId === userId
+    );
 
-  const provider = await getProvider();
-  const system = `${SYSTEM_PROMPT}
+    if (documents.length === 0) {
+      throw notFound("None of the selected documents are accessible");
+    }
+
+    const contextBlocks = documents.map((d) => buildDocumentContext(d)).join("\n\n");
+    const provider = await getProvider();
+
+    const system = `${SYSTEM_PROMPT}
 
 You are in MULTI-DOCUMENT MODE inside a learning workspace. Several documents are open together (for example: lecture notes + lab manual + previous year questions + formula sheet).
 
@@ -93,32 +69,26 @@ Rules:
 
 ${contextBlocks}`;
 
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const encoder = new TextEncoder();
-      const send = (chunk: ChatChunk) =>
-        controller.enqueue(encoder.encode(sseEncode(chunk)));
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const encoder = new TextEncoder();
+        const send = (chunk: ChatChunk) =>
+          controller.enqueue(encoder.encode(sseEncode(chunk)));
 
-      try {
-        for await (const delta of provider.chat(validation.messages, { system })) {
-          send({ type: "delta", content: delta });
+        try {
+          for await (const delta of provider.chat(body.messages, { system })) {
+            send({ type: "delta", content: delta });
+          }
+          send({ type: "done" });
+        } catch (err) {
+          logError("workspace/multi-chat:provider", err);
+          send({ type: "error", error: "The AI provider failed. Please try again." });
+        } finally {
+          controller.close();
         }
-        send({ type: "done" });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Unknown error";
-        send({ type: "error", error: message });
-      } finally {
-        controller.close();
-      }
-    },
-  });
+      },
+    });
 
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    },
-  });
-}
+    return new Response(stream, { headers: SSE_HEADERS });
+  },
+});
