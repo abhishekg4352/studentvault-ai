@@ -80,9 +80,14 @@ export function buildPersonalizationContext(
 
 export function buildPersonalizedSystemPrompt(
   ctx: PersonalizationContext,
-  modeInstructions: string
+  modeInstructions: string,
+  studentContextBlock?: string | null
 ): string {
   const sections: string[] = [];
+
+  if (studentContextBlock) {
+    sections.push(studentContextBlock);
+  }
 
   sections.push(
     `You are StudentVault AI Tutor — a personal teacher who knows this student's document deeply.

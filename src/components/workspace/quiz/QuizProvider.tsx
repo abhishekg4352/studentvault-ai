@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import type { QuizAnswer, QuizPayload } from "@/lib/quiz/types";
+import { markQuizCompleted } from "@/lib/quiz/completion";
 
 export type QuizStatus = "idle" | "loading" | "active" | "review";
 
@@ -146,11 +147,12 @@ export function QuizProvider({
       if (isLast) {
         setStatus("review");
         setCompletedAt(new Date().toISOString());
+        markQuizCompleted(documentId);
         return i;
       }
       return i + 1;
     });
-  }, [payload]);
+  }, [payload, documentId]);
 
   const reset = useCallback(() => {
     setCurrentIndex(0);

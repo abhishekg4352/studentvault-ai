@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import {
   AlertTriangle,
   RefreshCw,
@@ -32,7 +32,7 @@ const ACTION_LABEL: Record<string, string> = {
 };
 
 export function QuizResults() {
-  const { payload, answers, startedAt, completedAt, reset, fetchQuiz } =
+  const { payload, answers, startedAt, completedAt, reset, fetchQuiz, documentId } =
     useQuizContext();
 
   const attempt: QuizAttempt | null = useMemo(() => {
@@ -43,6 +43,25 @@ export function QuizResults() {
       completedAt: completedAt ?? new Date().toISOString(),
     };
   }, [payload, answers, startedAt, completedAt]);
+
+  // Save quiz results to database for tutor personalization
+  useEffect(() => {
+    if (!payload || !attempt || !documentId) return;
+
+    const saveResults = async () => {
+      try {
+        await fetch(`/api/quiz/${documentId}/results`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ attempt, payload }),
+        });
+      } catch (error) {
+        console.error("Failed to save quiz results:", error);
+      }
+    };
+
+    void saveResults();
+  }, [payload, attempt, documentId]);
 
   if (!payload || !attempt) return null;
 

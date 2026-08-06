@@ -246,3 +246,39 @@ export async function loadLearningHubSummary(
         : undefined,
   };
 }
+
+export async function loadQuizResults(
+  supabase: Awaited<ReturnType<typeof getAuthedClient>>["supabase"],
+  documentId: string
+): Promise<{
+  confidenceMap: { topic: string; confidence: number }[];
+} | null> {
+  const { data, error } = await supabase
+    .from("workspace_outputs")
+    .select("content")
+    .eq("document_id", documentId)
+    .eq("action", "quiz_results")
+    .maybeSingle<LearningHubCacheRow>();
+
+  if (error || !data || !data.content) return null;
+
+  const content = data.content as Record<string, unknown> | null;
+  if (!content || typeof content !== "object") return null;
+
+  const dataField = (content as { data?: unknown }).data;
+  if (!dataField || typeof dataField !== "object") return null;
+
+  const quizData = dataField as Record<string, unknown>;
+
+  // Convert quiz topicScores to confidenceMap
+  const topicScores = Array.isArray(quizData.topicScores)
+    ? (quizData.topicScores as Array<Record<string, unknown>>)
+    : [];
+
+  const confidenceMap = topicScores.map((s) => ({
+    topic: String(s.topic ?? ""),
+    confidence: Number(s.accuracy ?? 0),
+  }));
+
+  return { confidenceMap };
+}

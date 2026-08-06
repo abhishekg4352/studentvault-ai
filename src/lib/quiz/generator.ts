@@ -1,5 +1,6 @@
 import "server-only";
 
+import { parseJsonObjectFromModel } from "@/lib/ai/json";
 import { getProvider } from "@/lib/ai/providers";
 import { buildDocumentContext } from "@/lib/workspace/context";
 import { QUIZ_DEFAULTS, QUIZ_FORMAT_DISTRIBUTION } from "@/lib/quiz/constants";
@@ -145,22 +146,6 @@ function normalizeQuestion(raw: unknown, index: number): QuizQuestion | null {
   return null;
 }
 
-function extractJsonObject(raw: string): unknown {
-  const trimmed = raw.trim();
-  const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fence ? fence[1].trim() : trimmed;
-  const start = candidate.indexOf("{");
-  const end = candidate.lastIndexOf("}");
-  if (start === -1 || end === -1 || end <= start) {
-    throw new Error("Model did not return a JSON object");
-  }
-  try {
-    return JSON.parse(candidate.slice(start, end + 1));
-  } catch {
-    throw new Error("Failed to parse model JSON output");
-  }
-}
-
 export async function generateQuizPayload(input: {
   documentName: string;
   documentText: string;
@@ -175,26 +160,46 @@ export async function generateQuizPayload(input: {
     extractedText: input.documentText,
   } as never);
 
-  const system = `${QUIZ_SYSTEM_PROMPT}\n\n--- DOCUMENT: ${input.documentName} ---\n${documentContext}\n--- END DOCUMENT ---`;
+  const baseSystem = `${QUIZ_SYSTEM_PROMPT}
+
+Use the following extracted document as the authoritative source for every quiz question. Do not invent facts that are not supported by the document.
+
+${documentContext}`;
+
   const userContent = buildUserPrompt(input.options, input.plan, input.weakTopics);
 
-  let raw = "";
-  for await (const delta of provider.chat(
-    [{ role: "user", content: userContent }],
-    { system, temperature: 0.4 }
-  )) {
-    raw += delta;
+  let attempt = 0;
+  const maxAttempts = 2;
+
+  while (attempt < maxAttempts) {
+    try {
+      const system =
+        attempt === 0
+          ? baseSystem
+          : `${baseSystem}\n\nCRITICAL: Respond with ONLY valid JSON containing a "questions" array. No prose, no markdown formatting, no code fences.`;
+
+      let raw = "";
+      for await (const delta of provider.chat(
+        [{ role: "user", content: userContent }],
+        { system, temperature: 0.4, format: "json" }
+      )) {
+        raw += delta;
+      }
+
+      const obj = parseJsonObjectFromModel(raw) as { questions?: unknown };
+      if (!Array.isArray(obj.questions)) {
+        throw new Error("Model output missing 'questions' array");
+      }
+      return { questions: obj.questions };
+    } catch (err) {
+      attempt += 1;
+      if (attempt >= maxAttempts) {
+        throw err;
+      }
+    }
   }
 
-  const parsed = extractJsonObject(raw);
-  if (!parsed || typeof parsed !== "object") {
-    throw new Error("Model output was not a JSON object");
-  }
-  const obj = parsed as { questions?: unknown };
-  if (!Array.isArray(obj.questions)) {
-    throw new Error("Model output missing 'questions' array");
-  }
-  return { questions: obj.questions };
+  throw new Error("Failed to generate quiz after retries");
 }
 
 export { normalizeQuestion };

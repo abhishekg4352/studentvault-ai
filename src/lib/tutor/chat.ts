@@ -16,9 +16,11 @@ import {
   buildPersonalizationContext,
   buildPersonalizedSystemPrompt,
 } from "@/lib/tutor/personalization";
+import { buildStudentContextBlock } from "@/lib/profile/profile";
 import {
   getSession,
   loadLearningHubSummary,
+  loadQuizResults,
 } from "@/lib/tutor/session-store";
 import type {
   Misconception,
@@ -72,14 +74,30 @@ export async function* aiTutorChatStream(input: {
   }
 
   const hub = await loadLearningHubSummary(supabase, session.documentId);
-  const personalization = buildPersonalizationContext(document, hub);
+  const quizResults = await loadQuizResults(supabase, session.documentId);
+  
+  // Merge quiz results with learning hub data
+  const mergedHub = quizResults 
+    ? { ...hub, confidenceMap: quizResults.confidenceMap }
+    : hub;
+    
+  const personalization = buildPersonalizationContext(document, mergedHub);
+
+  // Let the tutor know exactly who it's teaching (school vs BTech vs UPSC…).
+  const { data: studentProfile } = await supabase
+    .from("student_profile")
+    .select("*")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  const studentContextBlock = buildStudentContextBlock(studentProfile);
 
   const mode = getTutorMode(session.mode);
   const recent = getRecentMessages(session.messages);
 
   const systemPrompt = buildPersonalizedSystemPrompt(
     personalization,
-    mode.systemInstructions()
+    mode.systemInstructions(),
+    studentContextBlock
   );
 
   const provider = await getProvider();
