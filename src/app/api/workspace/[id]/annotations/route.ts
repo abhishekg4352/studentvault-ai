@@ -1,59 +1,56 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import {
-  listAnnotations,
-  createAnnotation,
-  type AnnotationInput,
-} from "@/lib/workspace/annotations";
-import { jsonError, jsonOk } from "@/lib/response";
+import { z } from "zod";
+
+import { createRoute, RATE_LIMITS, upstreamFailure } from "@/lib/api";
+import { uuidParams } from "@/lib/api/schemas";
+import { PRODUCT_LIMITS } from "@/config/product-limits";
+import { logError } from "@/lib/logger";
+import { listAnnotations, createAnnotation } from "@/lib/workspace/annotations";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
-
-  const { id } = await params;
-  const annotations = await listAnnotations(user.id, id);
-  return jsonOk({ annotations });
-}
-
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
-
-  const { id } = await params;
-  const body = (await req.json().catch(() => ({}))) as Partial<AnnotationInput>;
-
-  if (typeof body.startOffset !== "number" || typeof body.endOffset !== "number") {
-    return jsonError("startOffset and endOffset are required");
-  }
-  if (body.endOffset <= body.startOffset) {
-    return jsonError("endOffset must be greater than startOffset");
-  }
-
-  const annotation = await createAnnotation(user.id, id, {
-    kind: body.kind ?? "highlight",
-    startOffset: body.startOffset,
-    endOffset: body.endOffset,
-    selectedText: typeof body.selectedText === "string" ? body.selectedText : null,
-    note: typeof body.note === "string" ? body.note : null,
-    color: typeof body.color === "string" ? body.color : null,
+const createSchema = z
+  .object({
+    kind: z.enum(["highlight", "bookmark", "note"]).default("highlight"),
+    startOffset: z.number().int().nonnegative(),
+    endOffset: z.number().int().nonnegative(),
+    selectedText: z.string().nullable().default(null),
+    note: z.string().max(PRODUCT_LIMITS.annotation.maxCharacters).nullable().default(null),
+    color: z.string().nullable().default(null),
+  })
+  // An inverted or empty range would anchor the annotation to nothing.
+  .refine((b) => b.endOffset > b.startOffset, {
+    message: "endOffset must be greater than startOffset",
+    path: ["endOffset"],
   });
 
-  if (!annotation) return jsonError("Failed to save annotation", 500);
-  return jsonOk({ annotation });
-}
+/** GET /api/workspace/[id]/annotations — the caller's annotations. */
+export const GET = createRoute({
+  params: uuidParams,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params }) => {
+    const annotations = await listAnnotations(userId, params.id);
+    return jsonOk({ annotations }, { meta: { total: annotations.length } });
+  },
+});
+
+/** POST /api/workspace/[id]/annotations */
+export const POST = createRoute({
+  params: uuidParams,
+  body: createSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params, body }) => {
+    const annotation = await createAnnotation(userId, params.id, body);
+
+    if (!annotation) {
+      logError(
+        "workspace/annotations:create",
+        new Error("createAnnotation returned null")
+      );
+      throw upstreamFailure("Could not save the annotation. Please try again.");
+    }
+
+    return jsonOk({ annotation }, { status: 201 });
+  },
+});
