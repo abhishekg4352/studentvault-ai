@@ -43,3 +43,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .aider*
+
+# local env backups (never commit)
+_desktop-env-backup/
+
+# codex dev logs
+.codex-next-dev*.log
