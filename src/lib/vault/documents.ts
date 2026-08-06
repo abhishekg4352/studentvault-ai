@@ -2,7 +2,7 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 
-import type { OwnedDocument } from "@/lib/vault/ownership";
+import type { OwnedDocument } from "@/types/vault";
 import {
   preserveExtension,
   validateDocumentName,
@@ -227,22 +227,22 @@ export async function downloadDocument(
 
   const { data: existing, error: loadError } = await supabase
     .from("documents")
-    .select("file_path, title, mime_type")
+    .select("storage_path, title, mime_type")
     .eq("id", input.documentId)
     .eq("owner_id", input.userId)
     .maybeSingle<{
-      file_path: string | null;
+      storage_path: string | null;
       title: string;
       mime_type: string | null;
     }>();
 
   if (loadError) return { ok: false, error: "Failed to load document" };
   if (!existing) return { ok: false, error: "Document not found" };
-  if (!existing.file_path) return { ok: false, error: "Document file not found" };
+  if (!existing.storage_path) return { ok: false, error: "Document file not found" };
 
   const { data, error } = await supabase.storage
     .from(VAULT_STORAGE_BUCKET)
-    .download(existing.file_path);
+    .download(existing.storage_path);
 
   if (error || !data) {
     return { ok: false, error: "Failed to download document" };

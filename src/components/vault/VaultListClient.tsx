@@ -4,7 +4,7 @@ import { useMemo } from "react";
 
 import { VaultRow } from "@/components/vault/VaultRow";
 import { useDocumentOptimistic } from "@/components/vault/useDocumentOptimistic";
-import type { OwnedDocument } from "@/lib/vault/ownership";
+import type { OwnedDocument } from "@/types/vault";
 
 export interface VaultListClientProps {
   initialDocuments: OwnedDocument[];

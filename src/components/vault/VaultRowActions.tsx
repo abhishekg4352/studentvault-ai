@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { OpenWorkspaceButton } from "@/components/vault/OpenWorkspaceButton";
-import type { OwnedDocument } from "@/lib/vault/ownership";
+import type { OwnedDocument } from "@/types/vault";
 
 interface VaultRowActionsProps {
   doc: OwnedDocument;

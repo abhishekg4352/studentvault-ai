@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 
-import type { OwnedDocument } from "@/lib/vault/ownership";
+import type { OwnedDocument } from "@/types/vault";
 
 export type VaultActionKind =
   | "rename"

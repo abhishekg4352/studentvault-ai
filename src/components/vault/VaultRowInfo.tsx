@@ -3,7 +3,7 @@
 import { FileText, Star } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { getFileTypeLabel, formatBytes, formatDate } from "@/components/vault/vault-row-helpers";
-import type { OwnedDocument } from "@/lib/vault/ownership";
+import type { OwnedDocument } from "@/types/vault";
 
 interface VaultRowInfoProps {
   doc: OwnedDocument;
@@ -42,7 +42,7 @@ export function VaultRowInfo({ doc, starError, renameError, deleteError }: Vault
           )}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>{formatBytes(doc.file_size ?? 0)}</span>
+          <span>{formatBytes(doc.size_bytes ?? 0)}</span>
           <span aria-hidden="true" className="text-border">&bull;</span>
           <span>{formatDate(doc.created_at)}</span>
         </div>

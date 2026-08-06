@@ -1,4 +1,4 @@
-import type { OwnedDocument } from "@/lib/vault/ownership";
+import type { OwnedDocument } from "@/types/vault";
 import type { VaultRowContext } from "@/components/vault/useVaultRowActions";
 
 export function getFileTypeLabel(mimeType: string): string {

@@ -1,121 +1,62 @@
 import { Suspense } from "react";
-import Link from "next/link";
-import {
-  FileText,
-  Upload,
-  Search,
-  Home,
-} from "lucide-react";
-
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
-import { fetchOwnedDocuments } from "@/lib/vault/documents";
-import { VaultListClient } from "@/components/vault/VaultListClient";
+import { createClient } from "@/lib/supabase/server";
+import { buildLibraryOverview } from "@/lib/library/collections";
+import { getStudentProfile } from "@/lib/profile/actions";
+import { LibraryClient } from "@/components/library/library-client";
+import { Skeleton } from "@/components/ui/skeleton";
+import { redirect } from "next/navigation";
 
 export const metadata = {
-  title: "Vault | StudentVault",
-  description: "Your uploaded documents and AI workspaces.",
+  title: "Smart Vault | StudentVault",
+  description: "Your intelligent resource library — organized, analyzed and recommended by AI.",
 };
 
 export const dynamic = "force-dynamic";
 
-function VaultHeader() {
+function LibrarySkeleton() {
   return (
-    <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Resource Vault</h1>
-        <p className="text-sm text-muted-foreground">
-          Your uploaded PDFs. Open any document in its AI workspace.
-        </p>
-      </div>
-      <div className="flex items-center gap-2">
-        <Button variant="outline" asChild>
-          <Link href="/dashboard">
-            <Home className="mr-2 h-4 w-4" />
-            Home
-          </Link>
-        </Button>
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            placeholder="Search documents…"
-            className="w-full pl-8 sm:w-64"
-            aria-label="Search documents"
-          />
+    <div className="space-y-8">
+      <div className="flex items-center justify-between">
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-48" />
+          <Skeleton className="h-4 w-72" />
         </div>
-        <Button asChild>
-          <Link href="/upload">
-            <Upload className="mr-2 h-4 w-4" />
-            Upload
-          </Link>
-        </Button>
+        <Skeleton className="h-10 w-24" />
       </div>
-    </header>
-  );
-}
-
-function EmptyState() {
-  return (
-    <Card className="border-dashed bg-background/40 backdrop-blur-md">
-      <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
-        <div className="rounded-full bg-primary/10 p-3">
-          <FileText className="h-6 w-6 text-primary" />
+      <div className="space-y-3">
+        <Skeleton className="h-5 w-40" />
+        <div className="flex gap-4 overflow-hidden">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-56 w-60 shrink-0 rounded-2xl" />
+          ))}
         </div>
-        <h2 className="text-xl font-semibold">Your vault is empty</h2>
-        <p className="max-w-md text-sm text-muted-foreground">
-          Upload your first PDF to unlock AI summaries, notes, practice
-          questions, flashcards, and document-aware chat.
-        </p>
-        <Button asChild className="mt-2">
-          <Link href="/upload">
-            <Upload className="mr-2 h-4 w-4" />
-            Upload a PDF
-          </Link>
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-async function VaultListServer() {
-  const documents = await fetchOwnedDocuments();
-
-  if (!documents.ok || documents.documents.length === 0) {
-    return <EmptyState />;
-  }
-
-  return <VaultListClient initialDocuments={documents.documents} />;
-}
-
-function VaultListSkeleton() {
-  return (
-    <div className="grid gap-3">
-      {[0, 1, 2].map((i) => (
-        <Card key={i} className="border-border/60 bg-background/60">
-          <CardContent className="flex h-20 items-center gap-3 p-4">
-            <div className="h-10 w-10 animate-pulse rounded-md bg-muted" />
-            <div className="flex-1 space-y-2">
-              <div className="h-4 w-1/3 animate-pulse rounded bg-muted" />
-              <div className="h-3 w-1/4 animate-pulse rounded bg-muted" />
-            </div>
-            <div className="h-8 w-32 animate-pulse rounded bg-muted" />
-          </CardContent>
-        </Card>
-      ))}
+      </div>
     </div>
   );
 }
 
+async function LibraryServer() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) redirect("/login");
+
+  const studentProfile = await getStudentProfile().catch(() => null);
+  const educationLevel = studentProfile?.education_level ?? null;
+
+  const overview = await buildLibraryOverview(user.id, educationLevel);
+
+  return <LibraryClient overview={overview} />;
+}
+
 export default function VaultPage() {
   return (
-    <>
-      <VaultHeader />
-
-      <Suspense fallback={<VaultListSkeleton />}>
-        <VaultListServer />
+    <div className="space-y-6">
+      <Suspense fallback={<LibrarySkeleton />}>
+        <LibraryServer />
       </Suspense>
-    </>
+    </div>
   );
 }

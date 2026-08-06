@@ -3,23 +3,8 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
-export interface OwnedDocument {
-  id: string;
-  owner_id: string;
-  title: string;
-  description: string | null;
-  file_type: string;
-  file_path: string | null;
-  mime_type: string | null;
-  file_size: number | null;
-  storage_provider: string | null;
-  course: string | null;
-  is_starred: boolean;
-  deleted_at: string | null;
-  deleted_by: string | null;
-  created_at: string;
-  updated_at: string;
-}
+import type { OwnedDocument } from "@/types/vault";
+export type { OwnedDocument } from "@/types/vault";
 
 export interface VaultAuthFailure {
   ok: false;
