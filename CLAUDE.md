@@ -147,18 +147,32 @@ improvements.
 
 ## Documentation
 
-Keep current: `Architecture.md`, `Database.md`, `API.md`, `Roadmap.md`,
-`CONTRIBUTING.md`, `CHANGELOG.md`, per-feature docs, and ADRs in `docs/adr/`.
-Write an ADR for every significant architectural decision.
+Root: `CLAUDE.md` (this file), `CONTRIBUTING.md`, `CHANGELOG.md`.
+
+In `docs/`: `PRODUCT_VISION.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `DATABASE.md`,
+`API.md`, `UI_GUIDELINES.md`, `DESIGN_SYSTEM.md`, `CODING_STANDARDS.md`,
+`SECURITY.md`, `TESTING.md`, plus ADRs in `docs/adr/`.
+
+Read `docs/SECURITY.md` before touching data access. Keep docs current with the
+change that affects them, add a `CHANGELOG.md` entry, and write an ADR for every
+significant architectural decision.
 
 ## Known technical debt
 
+- **P0 — `academic_tasks` is defined twice with incompatible schemas.**
+  `20250106000000_academic_tasks.sql` and `20260804_simple_tasks.sql` both create
+  it. Migration order means the older one wins and the newer `if not exists` silently
+  no-ops, so `task_date`, `recurring`, `template_id`, `reminder_fired` and `done_on`
+  — all used by `src/components/tasks/` — are never created. **The Planner module is
+  broken on any fresh database.** Must be resolved before deploying.
 - **Duplicate workspace implementations.** `src/components/workspace/` (legacy, 9 of
   15 files have no external references) coexists with `src/components/workspace-v2/`
   (wired into `src/app/(app)/workspace/[id]/page.tsx`). Consolidate; don't extend the
   legacy one.
 - **No test infrastructure.**
 - **Tutor session store relies on RLS alone** (see Security rule 3).
+- **`student_profile` has no history and no age/consent state** — see
+  `docs/ROADMAP.md` (Profile v2).
 - `PROJECT.md.md` has a doubled extension and overlaps the docs set above.
 
 ## Working agreement
