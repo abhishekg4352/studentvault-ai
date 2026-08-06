@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { createRoute, notFound, RATE_LIMITS } from "@/lib/api";
+import { PRODUCT_LIMITS } from "@/config/product-limits";
 import { updateNote, deleteNote } from "@/lib/workspace/notes";
 import { jsonOk } from "@/lib/response";
 
@@ -12,11 +13,10 @@ const paramsSchema = z.object({
   noteId: z.string().uuid(),
 });
 
-// Shape and type only — see the notes collection route on length limits.
 const patchSchema = z
   .object({
-    title: z.string().optional(),
-    content: z.string().optional(),
+    title: z.string().max(PRODUCT_LIMITS.note.maxCharacters).optional(),
+    content: z.string().max(PRODUCT_LIMITS.note.maxCharacters).optional(),
     kind: z.enum(["personal", "ai", "pinned", "markdown"]).optional(),
     color: z.string().nullable().optional(),
   })

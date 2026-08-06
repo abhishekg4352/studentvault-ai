@@ -29,7 +29,13 @@ export interface ChatRequest {
  * The client parses these to append text to the streaming assistant message.
  */
 export interface ChatChunk {
-  type: "delta" | "done" | "error";
+  /**
+   * `notice` carries a non-fatal message for the user — currently emitted when
+   * older turns were trimmed or condensed to fit the context window. The
+   * stream continues normally afterwards.
+   */
+  type: "delta" | "done" | "error" | "notice";
   content?: string;
   error?: string;
+  notice?: string;
 }

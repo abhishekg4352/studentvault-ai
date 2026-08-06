@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { createRoute, RATE_LIMITS, upstreamFailure } from "@/lib/api";
+import { PRODUCT_LIMITS } from "@/config/product-limits";
 import { uuidParams } from "@/lib/api/schemas";
 import { logError } from "@/lib/logger";
 import { listNotes, createNote } from "@/lib/workspace/notes";
@@ -9,12 +10,9 @@ import { jsonOk } from "@/lib/response";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Shape and type only. workspace_notes has no length constraints in the
-// schema, and adding one here would be a product decision rather than an
-// engineering one — tracked separately.
 const createSchema = z.object({
-  title: z.string().optional(),
-  content: z.string().default(""),
+  title: z.string().max(PRODUCT_LIMITS.note.maxCharacters).optional(),
+  content: z.string().max(PRODUCT_LIMITS.note.maxCharacters).default(""),
   kind: z.enum(["personal", "ai", "pinned", "markdown"]).optional(),
   color: z.string().nullable().default(null),
 });

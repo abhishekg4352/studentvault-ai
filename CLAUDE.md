@@ -33,6 +33,25 @@ Vitest covers pure logic only — there are no component, E2E, or **RLS policy**
 tests yet. Since RLS is the sole authorization layer, never treat a green suite as
 evidence that authorization works. See `docs/TESTING.md`.
 
+## Product decisions vs engineering decisions
+
+**Never silently introduce a product constraint.** Maximum uploads, chat
+documents, flashcards, quiz questions, workspace size, planner tasks, AI
+context, resource size, daily usage — these are product decisions. Present the
+problem, a recommendation, trade-offs, a suggested default and alternatives,
+then wait for approval.
+
+Refactoring, architecture, validation, ownership, caching, rate-limit
+implementation, shared abstractions, logging, testing, security and performance
+are engineering decisions and need no approval.
+
+Mirroring a constraint that already exists in the database is engineering —
+it enforces an existing product decision earlier in the stack. Inventing a new
+ceiling is product.
+
+All product limits live in `src/config/product-limits.ts` (tier-aware) and are
+documented in `docs/PRODUCT_LIMITS.md`. Never hardcode one.
+
 ## Building API routes
 
 Authenticated routes use `createRoute` from `@/lib/api`, which applies auth, rate

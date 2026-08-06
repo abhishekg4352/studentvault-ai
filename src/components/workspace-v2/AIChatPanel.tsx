@@ -64,6 +64,12 @@ export function AIChatPanel({
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * Non-fatal message from the server — currently emitted when older turns
+   * were trimmed or condensed to fit the context window. Shown so the user
+   * always knows when history was dropped.
+   */
+  const [notice, setNotice] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<Msg[]>([]);
@@ -170,6 +176,8 @@ export function AIChatPanel({
               }
               return copy;
             });
+          } else if (chunk.type === "notice") {
+            setNotice(chunk.notice ?? null);
           } else if (chunk.type === "error") {
             throw new Error(chunk.error ?? "Stream error");
           }
@@ -255,6 +263,12 @@ export function AIChatPanel({
             </motion.div>
           ))}
         </AnimatePresence>
+
+        {notice && (
+          <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+            {notice}
+          </div>
+        )}
 
         {error && (
           <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">

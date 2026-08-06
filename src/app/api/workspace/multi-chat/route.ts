@@ -7,7 +7,8 @@ import {
   LAST_MESSAGE_RULE,
 } from "@/lib/api/schemas";
 import { getProvider } from "@/lib/ai/providers";
-import { MAX_MULTI_CHAT_DOCUMENTS } from "@/lib/constants";
+import { prepareTranscript } from "@/lib/ai/prepare-transcript";
+import { PRODUCT_LIMITS } from "@/config/product-limits";
 import { logError } from "@/lib/logger";
 import { DocumentManager } from "@/lib/workspace/document";
 import { buildDocumentContext } from "@/lib/workspace/context";
@@ -26,7 +27,7 @@ const bodySchema = z
     documentIds: z
       .array(z.string().uuid())
       .min(1)
-      .max(MAX_MULTI_CHAT_DOCUMENTS),
+      .max(PRODUCT_LIMITS.multiDocumentChat.maxDocuments),
     messages: chatMessagesSchema,
   })
   .refine(endsWithUserMessage, LAST_MESSAGE_RULE);
@@ -69,6 +70,11 @@ Rules:
 
 ${contextBlocks}`;
 
+    const prepared = await prepareTranscript({
+      messages: body.messages,
+      maxMessages: PRODUCT_LIMITS.chat.maxContextMessages,
+    });
+
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         const encoder = new TextEncoder();
@@ -76,7 +82,9 @@ ${contextBlocks}`;
           controller.enqueue(encoder.encode(sseEncode(chunk)));
 
         try {
-          for await (const delta of provider.chat(body.messages, { system })) {
+          if (prepared.notice) send({ type: "notice", notice: prepared.notice });
+
+          for await (const delta of provider.chat(prepared.messages, { system })) {
             send({ type: "delta", content: delta });
           }
           send({ type: "done" });

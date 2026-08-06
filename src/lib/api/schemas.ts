@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { PRODUCT_LIMITS } from "@/config/product-limits";
+
 /**
  * Request schemas shared across routes.
  *
@@ -12,17 +14,20 @@ export const uuidParams = z.object({ id: z.string().uuid() });
 
 export const chatMessageSchema = z.object({
   role: z.enum(["user", "assistant", "system"]),
-  content: z.string().min(1).max(20_000),
+  content: z.string().min(1).max(PRODUCT_LIMITS.chat.maxMessageCharacters),
 });
 
 /**
  * A chat transcript.
  *
- * Bounded deliberately: the provider bills per token, so an unbounded
- * transcript is an unbounded invoice. 50 messages × 20k chars is far above any
- * legitimate session and far below anything that could be used as an attack.
+ * Deliberately has **no maximum length**. A conversation that outgrows the
+ * context window is a successful tutoring session, not a client error, so the
+ * transcript is trimmed by `prepareTranscript` rather than rejected here.
+ *
+ * The payload stays bounded by the per-message character cap above and the
+ * platform's request body limit.
  */
-export const chatMessagesSchema = z.array(chatMessageSchema).min(1).max(50);
+export const chatMessagesSchema = z.array(chatMessageSchema).min(1);
 
 /** Transcripts must end with the user's turn, or the model has nothing to answer. */
 export function endsWithUserMessage(body: {

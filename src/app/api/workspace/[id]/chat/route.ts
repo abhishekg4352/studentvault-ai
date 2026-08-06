@@ -8,6 +8,8 @@ import {
   uuidParams,
 } from "@/lib/api/schemas";
 import { getProvider } from "@/lib/ai/providers";
+import { prepareTranscript } from "@/lib/ai/prepare-transcript";
+import { PRODUCT_LIMITS } from "@/config/product-limits";
 import { logError } from "@/lib/logger";
 import { assertOwnedDocument } from "@/lib/workspace/assert-owner";
 import { buildDocumentContext } from "@/lib/workspace/context";
@@ -45,6 +47,11 @@ You must answer the user's questions using ONLY the information present in the u
 
 ${documentContext}`;
 
+    const prepared = await prepareTranscript({
+      messages: body.messages,
+      maxMessages: PRODUCT_LIMITS.chat.maxContextMessages,
+    });
+
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         const encoder = new TextEncoder();
@@ -52,7 +59,9 @@ ${documentContext}`;
           controller.enqueue(encoder.encode(sseEncode(chunk)));
 
         try {
-          for await (const delta of provider.chat(body.messages, { system })) {
+          if (prepared.notice) send({ type: "notice", notice: prepared.notice });
+
+          for await (const delta of provider.chat(prepared.messages, { system })) {
             send({ type: "delta", content: delta });
           }
           send({ type: "done" });

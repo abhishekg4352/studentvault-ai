@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { MAX_MULTI_CHAT_DOCUMENTS } from "@/lib/constants";
+import { PRODUCT_LIMITS } from "@/config/product-limits";
 
 // ============================================================================
 // MultiDocPicker — lets the student open several documents side by side
@@ -122,7 +122,7 @@ export function MultiDocPicker({ currentDocumentId, selected, onToggle }: MultiD
                   // the server caps the count. Disable further selection at the
                   // limit rather than letting the request fail with a 400.
                   const atLimit =
-                    !isSelected && selected.length >= MAX_MULTI_CHAT_DOCUMENTS;
+                    !isSelected && selected.length >= PRODUCT_LIMITS.multiDocumentChat.maxDocuments;
                   return (
                     <button
                       key={opt.id}
@@ -131,7 +131,7 @@ export function MultiDocPicker({ currentDocumentId, selected, onToggle }: MultiD
                       disabled={atLimit}
                       title={
                         atLimit
-                          ? `You can combine up to ${MAX_MULTI_CHAT_DOCUMENTS} documents at once.`
+                          ? `You can combine up to ${PRODUCT_LIMITS.multiDocumentChat.maxDocuments} documents at once.`
                           : undefined
                       }
                       className={cn(
@@ -160,8 +160,8 @@ export function MultiDocPicker({ currentDocumentId, selected, onToggle }: MultiD
 
             <div className="border-t border-border/50 p-2">
               <p className="px-2 py-1 text-[10px] text-muted-foreground">
-                {selected.length >= MAX_MULTI_CHAT_DOCUMENTS
-                  ? `Maximum ${MAX_MULTI_CHAT_DOCUMENTS} documents selected.`
+                {selected.length >= PRODUCT_LIMITS.multiDocumentChat.maxDocuments
+                  ? `Maximum ${PRODUCT_LIMITS.multiDocumentChat.maxDocuments} documents selected.`
                   : "The AI answers using all selected documents together."}
               </p>
               <Button

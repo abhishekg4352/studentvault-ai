@@ -80,12 +80,4 @@ export function getGpaLabel(gpa: number, scale: GradingScale): { label: string; 
   return { label: "Below Average", color: "text-red-600" };
 }
 
-/**
- * Maximum documents that can be combined in one multi-document chat.
- *
- * Every selected document is concatenated into a single prompt, so this is a
- * direct bound on prompt size, cost and latency. Enforced in the request schema
- * (`/api/workspace/multi-chat`) and mirrored in MultiDocPicker so the user is
- * stopped at the limit instead of receiving a 400.
- */
-export const MAX_MULTI_CHAT_DOCUMENTS = 10;
+// Product limits live in src/config/product-limits.ts, not here.

@@ -7,6 +7,8 @@ import {
   LAST_MESSAGE_RULE,
 } from "@/lib/api/schemas";
 import { getProvider } from "@/lib/ai/providers";
+import { prepareTranscript } from "@/lib/ai/prepare-transcript";
+import { PRODUCT_LIMITS } from "@/config/product-limits";
 import { SYSTEM_PROMPT } from "@/lib/ai/prompts/system";
 import { logError } from "@/lib/logger";
 import { DocumentManager } from "@/lib/workspace/document";
@@ -56,6 +58,13 @@ export const POST = createRoute({
       systemPrompt = `${systemPrompt}\n\n${studentContextBlock}`;
     }
 
+    // Long conversations are trimmed (and summarised where possible) rather
+    // than rejected, so a session never fails for growing.
+    const prepared = await prepareTranscript({
+      messages: body.messages,
+      maxMessages: PRODUCT_LIMITS.chat.maxContextMessages,
+    });
+
     const provider = await getProvider();
 
     const stream = new ReadableStream<Uint8Array>({
@@ -65,7 +74,10 @@ export const POST = createRoute({
           controller.enqueue(encoder.encode(sseEncode(chunk)));
 
         try {
-          for await (const delta of provider.chat(body.messages, {
+          // Tell the user before the answer arrives, never silently.
+          if (prepared.notice) send({ type: "notice", notice: prepared.notice });
+
+          for await (const delta of provider.chat(prepared.messages, {
             system: systemPrompt,
           })) {
             send({ type: "delta", content: delta });
