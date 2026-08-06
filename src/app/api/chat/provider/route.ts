@@ -10,12 +10,14 @@ export async function GET() {
     const id = provider.id;
     let modelLabel: string;
 
-    if (id === "groq") {
-      modelLabel = `Groq · ${process.env.GROQ_MODEL || "llama-3.3-70b-versatile"}`;
+    if (id === "openai") {
+      modelLabel = `OpenAI-compatible - ${process.env.OPENAI_MODEL || "gpt-4o-mini"}`;
+    } else if (id === "groq") {
+      modelLabel = `Groq - ${process.env.GROQ_MODEL || "llama-3.3-70b-versatile"}`;
     } else if (id === "ollama") {
-      modelLabel = `Ollama · ${process.env.OLLAMA_MODEL || "llama3.1:8b"}`;
+      modelLabel = `Ollama - ${process.env.OLLAMA_MODEL || "llama3.1:8b"}`;
     } else {
-      modelLabel = `${id} · unknown`;
+      modelLabel = `${id} - unknown`;
     }
 
     return NextResponse.json({ label: modelLabel });

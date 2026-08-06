@@ -18,10 +18,10 @@ export class OllamaProvider implements AIProvider {
   public readonly id = "ollama";
 
   private get baseUrl(): string {
-    const url = process.env.OLLAMA_BASE_URL;
+    const url = process.env.OLLAMA_BASE_URL ?? process.env.OLLAMA_HOST;
     if (!url) {
       throw new Error(
-        "OLLAMA_BASE_URL is not set. Add it to .env.local (e.g. http://localhost:11434)."
+        "OLLAMA_BASE_URL or OLLAMA_HOST is not set. Add one to .env.local (e.g. http://localhost:11434)."
       );
     }
     return url.replace(/\/+$/, "");

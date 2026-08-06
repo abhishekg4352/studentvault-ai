@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { DocumentManager } from "@/lib/workspace/document";
 import { buildDocumentContext } from "@/lib/workspace/context";
 import { jsonError, sseEncode } from "@/lib/response";
+import { buildStudentContextBlock } from "@/lib/profile/profile";
 import type { ChatChunk, ChatRequest } from "@/types/chat";
 
 export const runtime = "nodejs";
@@ -40,6 +41,18 @@ export async function POST(req: NextRequest) {
       const documentContext = buildDocumentContext(document);
       systemPrompt = `${SYSTEM_PROMPT}\n\n${documentContext}\n\nWhen answering questions, use the document content above as your primary source. If the user asks about the document, refer to this content specifically.`;
     }
+  }
+
+  // Make the assistant aware of the student's education profile so answers
+  // automatically match their level (school, BTech, UPSC prep, placement…).
+  const { data: studentProfile } = await supabase
+    .from("student_profile")
+    .select("*")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  const studentContextBlock = buildStudentContextBlock(studentProfile);
+  if (studentContextBlock) {
+    systemPrompt = `${systemPrompt}\n\n${studentContextBlock}`;
   }
 
   const last = body.messages[body.messages.length - 1];
