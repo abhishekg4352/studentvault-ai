@@ -9,7 +9,6 @@ import {
 } from "@/lib/api/schemas";
 import { getProvider } from "@/lib/ai/providers";
 import { prepareTranscript } from "@/lib/ai/prepare-transcript";
-import { PRODUCT_LIMITS } from "@/config/product-limits";
 import { logError } from "@/lib/logger";
 import { assertOwnedDocument } from "@/lib/workspace/assert-owner";
 import { buildDocumentContext } from "@/lib/workspace/context";
@@ -32,7 +31,7 @@ export const POST = createRoute({
   params: uuidParams,
   body: bodySchema,
   rateLimit: RATE_LIMITS.ai,
-  handler: async ({ userId, body, params }) => {
+  handler: async ({ userId, body, params, limits }) => {
     // 404 rather than 403 for a document owned by someone else, so ids stay
     // non-enumerable.
     const document = await assertOwnedDocument(params.id, userId);
@@ -49,7 +48,7 @@ ${documentContext}`;
 
     const prepared = await prepareTranscript({
       messages: body.messages,
-      maxMessages: PRODUCT_LIMITS.chat.maxContextMessages,
+      maxMessages: limits.chat.maxContextMessages,
     });
 
     const stream = new ReadableStream<Uint8Array>({

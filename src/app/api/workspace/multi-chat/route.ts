@@ -36,7 +36,7 @@ const bodySchema = z
 export const POST = createRoute({
   body: bodySchema,
   rateLimit: RATE_LIMITS.ai,
-  handler: async ({ userId, body }) => {
+  handler: async ({ userId, body, limits }) => {
     // Loaded in parallel — these are independent reads, and serialising them
     // made latency scale with the number of selected documents.
     const loaded = await Promise.all(
@@ -72,7 +72,7 @@ ${contextBlocks}`;
 
     const prepared = await prepareTranscript({
       messages: body.messages,
-      maxMessages: PRODUCT_LIMITS.chat.maxContextMessages,
+      maxMessages: limits.chat.maxContextMessages,
     });
 
     const stream = new ReadableStream<Uint8Array>({

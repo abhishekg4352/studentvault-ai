@@ -8,7 +8,6 @@ import {
 } from "@/lib/api/schemas";
 import { getProvider } from "@/lib/ai/providers";
 import { prepareTranscript } from "@/lib/ai/prepare-transcript";
-import { PRODUCT_LIMITS } from "@/config/product-limits";
 import { SYSTEM_PROMPT } from "@/lib/ai/prompts/system";
 import { logError } from "@/lib/logger";
 import { DocumentManager } from "@/lib/workspace/document";
@@ -31,7 +30,7 @@ const bodySchema = z
 export const POST = createRoute({
   body: bodySchema,
   rateLimit: RATE_LIMITS.ai,
-  handler: async ({ supabase, userId, body }) => {
+  handler: async ({ supabase, userId, body, limits }) => {
     let systemPrompt = SYSTEM_PROMPT;
 
     // Document context. DocumentManager.load resolves against the caller's own
@@ -62,7 +61,7 @@ export const POST = createRoute({
     // than rejected, so a session never fails for growing.
     const prepared = await prepareTranscript({
       messages: body.messages,
-      maxMessages: PRODUCT_LIMITS.chat.maxContextMessages,
+      maxMessages: limits.chat.maxContextMessages,
     });
 
     const provider = await getProvider();

@@ -110,9 +110,54 @@ export function getProductLimits(
 /**
  * Limits for the default tier.
  *
- * Convenient for schema definitions, which are module-level and cannot await a
- * per-user tier lookup. Once tiers ship, per-request enforcement should call
- * `getProductLimits(userTier)`; these remain the permissive outer bound that
- * schemas validate against.
+ * Only for module-level contexts that cannot await — chiefly zod schemas.
+ * Treat it as the **permissive outer bound**: schemas reject the absurd, and
+ * per-user enforcement happens in the handler against `ctx.limits`.
+ *
+ * Prefer `ctx.limits` from `createRoute` in business logic. Importing this
+ * directly inside a handler bakes in the free-tier value and would have to be
+ * unpicked when policies arrive.
  */
 export const PRODUCT_LIMITS: ProductLimits = getProductLimits();
+
+/**
+ * Context a limit is resolved for.
+ *
+ * Deliberately an object rather than a bare userId, so organization, feature
+ * and other axes can be added without changing any call site.
+ */
+export interface LimitContext {
+  userId: string;
+}
+
+/**
+ * Resolves the limits that apply to a request.
+ *
+ * **This is the seam for the future policy engine.** Today it returns the
+ * static free-tier configuration. Tomorrow it becomes:
+ *
+ *     PolicyService -> Organization -> Subscription -> User -> Feature
+ *
+ * and nothing that consumes `ctx.limits` has to change — which is the point.
+ *
+ * The signature is already async and already takes a context, so introducing a
+ * real lookup is a change to this function alone. Business logic depends on
+ * this abstraction rather than importing constants directly.
+ *
+ * Implementations must stay cheap: this runs on every request, so a real
+ * policy lookup needs per-request caching.
+ */
+export type LimitsResolver = (context: LimitContext) => Promise<ProductLimits>;
+
+let resolver: LimitsResolver = async () => PRODUCT_LIMITS;
+
+/** Swap in a policy-backed resolver. Nothing else in the app changes. */
+export function setLimitsResolver(next: LimitsResolver): void {
+  resolver = next;
+}
+
+export function resolveProductLimits(
+  context: LimitContext
+): Promise<ProductLimits> {
+  return resolver(context);
+}

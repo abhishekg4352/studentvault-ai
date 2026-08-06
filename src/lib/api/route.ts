@@ -3,6 +3,10 @@ import "server-only";
 import type { NextRequest } from "next/server";
 import type { z } from "zod";
 
+import {
+  resolveProductLimits,
+  type ProductLimits,
+} from "@/config/product-limits";
 import { createClient } from "@/lib/supabase/server";
 import { logError } from "@/lib/logger";
 import { jsonError } from "@/lib/response";
@@ -19,6 +23,15 @@ export interface RouteContext<TBody, TParams> {
   userId: string;
   body: TBody;
   params: TParams;
+  /**
+   * Product limits resolved for this caller.
+   *
+   * Use these in handlers rather than importing PRODUCT_LIMITS: they come from
+   * `resolveProductLimits`, which is the seam a policy engine will plug into
+   * (organization → subscription → user → feature). Depending on this means
+   * handlers need no changes when limits stop being static.
+   */
+  limits: ProductLimits;
 }
 
 export interface RouteConfig<TBody, TParams> {
@@ -109,7 +122,16 @@ export function createRoute<TBody = undefined, TParams = undefined>(
         body = parsed.data;
       }
 
-      return await config.handler({ req, supabase, userId: user.id, body, params });
+      const limits = await resolveProductLimits({ userId: user.id });
+
+      return await config.handler({
+        req,
+        supabase,
+        userId: user.id,
+        body,
+        params,
+        limits,
+      });
     } catch (err) {
       if (err instanceof ApiError) {
         // Client errors are expected traffic; only log genuine faults.
