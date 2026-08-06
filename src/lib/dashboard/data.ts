@@ -268,7 +268,10 @@ export async function getDashboardData(): Promise<DashboardData> {
   const now = new Date();
 
   for (const task of academicTasks || []) {
-    const dueDate = new Date(task.due_at);
+    // due_at is null for tasks with no timer set; fall back to the end of the
+    // day the task belongs to, or `new Date(null)` would resolve to 1970 and
+    // report every timer-less task as decades overdue.
+    const dueDate = new Date(task.due_at ?? `${task.task_date}T23:59:59`);
     const diffMs = dueDate.getTime() - now.getTime();
     const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
 
@@ -292,7 +295,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     focusItems.push({
       type: "task",
       title: task.title,
-      description: task.course ? `${task.course} - ${description}` : description,
+      description,
       urgency,
       action: "View task",
     });

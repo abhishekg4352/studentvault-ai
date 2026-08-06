@@ -334,47 +334,68 @@ export type Database = {
         Relationships: [];
       };
       academic_tasks: {
+        // Canonical shape is the "simple tasks" model from
+        // 20260804_simple_tasks.sql, converged by
+        // 20260812_reconcile_academic_tasks.sql. The description/course/type/
+        // priority/linked_document_id columns are retained from the superseded
+        // 20250106000000 definition and are always nullable — the application
+        // does not populate them.
         Row: {
           id: string;
           user_id: string;
           title: string;
-          description: string | null;
-          course: string | null;
-          type: string;
-          priority: string;
-          due_at: string;
+          due_at: string | null;
           status: string;
-          linked_document_id: string | null;
+          task_date: string;
+          recurring: string;
+          template_id: string | null;
+          reminder_fired: boolean;
+          done_on: string | null;
           created_at: string;
           updated_at: string;
+          description: string | null;
+          course: string | null;
+          type: string | null;
+          priority: string | null;
+          linked_document_id: string | null;
         };
         Insert: {
           id?: string;
           user_id: string;
           title: string;
-          description?: string | null;
-          course?: string | null;
-          type: string;
-          priority: string;
-          due_at: string;
+          due_at?: string | null;
           status?: string;
-          linked_document_id?: string | null;
+          task_date?: string;
+          recurring?: string;
+          template_id?: string | null;
+          reminder_fired?: boolean;
+          done_on?: string | null;
           created_at?: string;
           updated_at?: string;
+          description?: string | null;
+          course?: string | null;
+          type?: string | null;
+          priority?: string | null;
+          linked_document_id?: string | null;
         };
         Update: {
           id?: string;
           user_id?: string;
           title?: string;
-          description?: string | null;
-          course?: string | null;
-          type?: string;
-          priority?: string;
-          due_at?: string;
+          due_at?: string | null;
           status?: string;
-          linked_document_id?: string | null;
+          task_date?: string;
+          recurring?: string;
+          template_id?: string | null;
+          reminder_fired?: boolean;
+          done_on?: string | null;
           created_at?: string;
           updated_at?: string;
+          description?: string | null;
+          course?: string | null;
+          type?: string | null;
+          priority?: string | null;
+          linked_document_id?: string | null;
         };
         Relationships: [];
       };

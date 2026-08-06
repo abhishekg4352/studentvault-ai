@@ -11,8 +11,9 @@ import {
   type SimpleTask,
 } from "./types";
 
-// NOTE: lib/supabase/types.ts is stale vs the live DB, so we cast rows to our
-// own SimpleTask shape and payloads with `as never` (same pattern as the vault).
+// Rows are read back as SimpleTask (./types), which is the canonical
+// simple-tasks shape. lib/supabase/types.ts now matches the schema, so insert
+// and update payloads are type-checked rather than cast.
 
 export interface CreateTaskInput {
   title: string;
@@ -46,7 +47,7 @@ export async function createTask(input: CreateTaskInput) {
         task_date: today,
         recurring,
         reminder_fired: false,
-      } as never)
+      })
       .select("id")
       .single();
     if (templateError) return { error: templateError.message };
@@ -62,7 +63,7 @@ export async function createTask(input: CreateTaskInput) {
     recurring: "none",
     template_id: templateId,
     reminder_fired: false,
-  } as never);
+  });
 
   if (error) return { error: error.message };
 
@@ -232,7 +233,7 @@ export async function editTask(taskId: string, input: EditTaskInput) {
         task_date: task.task_date,
         recurring,
         reminder_fired: false,
-      } as never)
+      })
       .select("id")
       .single()) as { data: { id: string } | null; error: unknown };
     if (tplErr || !template) return { error: "Could not create recurring template" };
@@ -336,7 +337,7 @@ export async function runDailyRollover(): Promise<void> {
   // Unique index on (template_id, task_date) guards against duplicate rollovers.
   await supabase
     .from("academic_tasks")
-    .upsert(rows as never, {
+    .upsert(rows, {
       onConflict: "academic_tasks_template_task_date_idx",
       ignoreDuplicates: true,
     });

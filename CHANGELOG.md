@@ -44,6 +44,19 @@ project has not yet cut a versioned release.
 - **Unauthenticated AI endpoint (security).** `/api/test-groq` spent Groq credits on
   every unauthenticated GET; it now carries the same `NODE_ENV` guard as the other
   debug routes.
+- **Every task insert failed on a fresh database.** `academic_tasks` is created by
+  two migrations with incompatible shapes. On a fresh database the older definition
+  wins, carrying NOT NULL constraints the simple-tasks model doesn't satisfy:
+  `due_at` (null whenever a task has no timer), plus `type` and `priority`, which
+  the application never supplies. Existing databases already had the newer shape, so
+  the breakage was invisible in development. `20260812_reconcile_academic_tasks.sql`
+  converges any database onto the canonical shape, idempotently and without data
+  loss. `src/lib/supabase/types.ts` was corrected and the `as never` casts that hid
+  the mismatch from the compiler were removed.
+- **Timer-less tasks appeared decades overdue on the dashboard.** `due_at` is
+  nullable, and `new Date(null)` resolves to 1970; the dashboard now falls back to
+  the end of the task's scheduled day. It also referenced a `course` column that
+  isn't part of the canonical schema.
 - **AI provider init cached its own rejection.** A failed first initialisation was
   replayed to every later caller, leaving AI dead until a server restart even after
   the configuration was corrected.
@@ -60,11 +73,6 @@ project has not yet cut a versioned release.
 
 ### Known issues
 
-- **`academic_tasks` is defined twice with incompatible schemas.** Migration order
-  means the older definition wins and the newer one silently no-ops, so the columns
-  the Planner code depends on (`task_date`, `recurring`, `template_id`,
-  `reminder_fired`, `done_on`) are never created. **The Planner module is broken on
-  any fresh database.** See `docs/DATABASE.md`.
 - `student_profile` is a mutable snapshot with no history, and records no date of
   birth or consent state. See `docs/SECURITY.md` and `docs/ROADMAP.md`.
 - Two workspace implementations coexist; the legacy one is not yet removed.

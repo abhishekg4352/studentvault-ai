@@ -109,28 +109,6 @@ create policy <t>_delete_own on public.<t> for delete using (auth.uid() = user_i
 
 ## Known issues
 
-### `academic_tasks` is defined twice — blocks fresh deploys
-
-Two migrations create the same table with **incompatible** schemas:
-
-| Migration | Shape |
-|---|---|
-| `20250106000000_academic_tasks.sql` | `description`, `course`, `type`, `priority`, `due_at NOT NULL`, `linked_document_id` |
-| `20260804_simple_tasks.sql` | `task_date`, `recurring`, `template_id`, `reminder_fired`, `done_on`, nullable `due_at` |
-
-Because migrations run in timestamp order, the 2025 file wins. The 2026 file uses
-`create table if not exists`, so it silently becomes a no-op and its columns are
-never created.
-
-The application code uses the **2026** shape — `task_date`, `recurring`,
-`template_id`, `reminder_fired`, and `done_on` are referenced throughout
-`src/components/tasks/`. On a fresh database the Planner module is therefore
-broken. Worse, the 2025 file omits `if not exists`, so on a database where the
-2026 table already exists the migration errors outright.
-
-**Resolution required before any deploy.** Decide which shape is canonical, delete
-or rewrite the other, and add a migration that reconciles existing databases.
-
 ### Profile has no history
 
 `student_profile` is a mutable snapshot. Advancing Class 9 → Class 10 overwrites
@@ -141,3 +119,39 @@ the row, destroying the longitudinal record the product's premise depends on. Se
 
 Nothing records date of birth or consent state, so minor-status rules cannot be
 enforced. See `SECURITY.md`.
+
+## Resolved issues
+
+### `academic_tasks` had two conflicting definitions
+
+`20250106000000_academic_tasks.sql` and `20260804_simple_tasks.sql` both create the
+table with incompatible shapes:
+
+| Migration | Distinctive columns |
+|---|---|
+| `20250106000000` | `description`, `course`, `type`, `priority`, `due_at NOT NULL`, `linked_document_id` |
+| `20260804` | `task_date`, `recurring`, `template_id`, `reminder_fired`, `done_on`, nullable `due_at` |
+
+Migrations run in timestamp order, so on a fresh database the 2025 definition
+creates the table and the 2026 one's `create table if not exists` is a no-op. The
+2026 file recovers the missing *columns* — it follows up with explicit
+`add column if not exists` statements — but it cannot undo the NOT NULL constraints
+the 2025 definition brought with it:
+
+- `due_at` is NOT NULL there but optional in the simple-tasks model; the app
+  inserts `due_at = null` whenever a task has no timer.
+- `type` and `priority` are NOT NULL with no default, and the app never supplies
+  them.
+
+The result: **every task insert failed on a fresh database with a not-null
+violation, while an existing 2026-shaped database worked fine** — so the divergence
+stayed invisible in development. The mismatch was hidden from the compiler by
+`as never` casts in `src/lib/tasks/actions.ts`, which existed because
+`src/lib/supabase/types.ts` still described the 2025 shape.
+
+Resolved by `20260812_reconcile_academic_tasks.sql`, which is idempotent and
+non-destructive: it drops the stale NOT NULL constraints, adds the simple-tasks
+check constraint and template foreign key where missing, and collapses the two sets
+of differently-named RLS policies into one. Legacy columns are kept as nullable so
+no data is lost. `types.ts` was corrected and the casts removed, so the compiler now
+enforces the schema.

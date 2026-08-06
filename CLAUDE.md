@@ -159,12 +159,10 @@ significant architectural decision.
 
 ## Known technical debt
 
-- **P0 — `academic_tasks` is defined twice with incompatible schemas.**
-  `20250106000000_academic_tasks.sql` and `20260804_simple_tasks.sql` both create
-  it. Migration order means the older one wins and the newer `if not exists` silently
-  no-ops, so `task_date`, `recurring`, `template_id`, `reminder_fired` and `done_on`
-  — all used by `src/components/tasks/` — are never created. **The Planner module is
-  broken on any fresh database.** Must be resolved before deploying.
+- **`academic_tasks` has two conflicting definitions** (`20250106000000` and
+  `20260804_simple_tasks`). The simple-tasks shape is canonical; `20260812_reconcile_academic_tasks.sql`
+  converges any database onto it. Do not reintroduce the legacy `type`/`priority`/
+  `course` columns — they are retained as nullable only so no data is lost.
 - **Duplicate workspace implementations.** `src/components/workspace/` (legacy, 9 of
   15 files have no external references) coexists with `src/components/workspace-v2/`
   (wired into `src/app/(app)/workspace/[id]/page.tsx`). Consolidate; don't extend the

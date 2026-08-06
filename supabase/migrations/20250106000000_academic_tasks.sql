@@ -5,7 +5,11 @@
 -- Connects to the Today Dashboard to show upcoming tasks.
 -- ============================================================================
 
-create table public.academic_tasks (
+-- NOTE: this definition is superseded by 20260804_simple_tasks.sql and
+-- reconciled by 20260812_reconcile_academic_tasks.sql, which converges the
+-- table onto the simple-tasks shape the application actually uses.
+-- `if not exists` keeps this a no-op on databases that already have the table.
+create table if not exists public.academic_tasks (
   id uuid default gen_random_uuid() primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
   title text not null,

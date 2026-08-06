@@ -35,8 +35,9 @@ education startups die — breadth before depth. Treat the roadmap in three hori
 
 Depth on what already exists, plus the foundations everything else needs.
 
-1. **Fix the `academic_tasks` migration conflict** — fresh deploys are broken today
-   (see `DATABASE.md` → Known issues). Blocking.
+1. ~~Fix the `academic_tasks` migration conflict~~ — done, see `DATABASE.md` →
+   Resolved issues. **Verify migrations against a fresh database from now on**; this
+   class of bug is invisible on an existing one.
 2. **Student Profile v2** — stage timeline + age/consent. Every personalization
    feature depends on it, and retrofitting consent later is far more expensive.
 3. **Consolidate the workspace** — remove the legacy implementation.
