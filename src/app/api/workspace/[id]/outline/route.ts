@@ -1,25 +1,26 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { DocumentManager } from "@/lib/workspace/document";
+import { z } from "zod";
+
+import { createRoute, RATE_LIMITS } from "@/lib/api";
+import { assertOwnedDocument } from "@/lib/workspace/assert-owner";
 import { buildDocumentOutline } from "@/lib/workspace/outline";
-import { jsonError, jsonOk } from "@/lib/response";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
+const paramsSchema = z.object({ id: z.string().uuid() });
 
-  const { id } = await params;
-  const doc = await DocumentManager.shared.load(id);
-  if (!doc || doc.userId !== user.id) return jsonError("Not found", 404);
-
-  return jsonOk(buildDocumentOutline(doc));
-}
+/**
+ * GET /api/workspace/[id]/outline
+ *
+ * Pure parsing of the document's own text — no provider call, so the standard
+ * limit applies.
+ */
+export const GET = createRoute({
+  params: paramsSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params }) => {
+    const doc = await assertOwnedDocument(params.id, userId);
+    return jsonOk(buildDocumentOutline(doc));
+  },
+});

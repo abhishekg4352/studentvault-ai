@@ -1,35 +1,30 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { jsonError, jsonOk } from "@/lib/response";
+import { createRoute, RATE_LIMITS, unprocessable } from "@/lib/api";
+import { uuidParams } from "@/lib/api/schemas";
+import { jsonOk } from "@/lib/response";
 import { analyzeResource } from "@/lib/library/analyze";
-import { logError } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-export async function POST(
-  request: NextRequest,
-  context: { params: Promise<{ id: string }> }
-) {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return jsonError("Unauthorized", 401);
-
-    const { id } = await context.params;
-    if (!id) return jsonError("Resource id is required");
-
-    const result = await analyzeResource(user.id, id);
+/**
+ * POST /api/vault/resources/[id]/analyze — run AI analysis over a resource.
+ *
+ * analyzeResource scopes its own lookup to the caller, so ownership is enforced
+ * inside the domain layer rather than here.
+ */
+export const POST = createRoute({
+  params: uuidParams,
+  rateLimit: RATE_LIMITS.ai,
+  handler: async ({ userId, params }) => {
+    const result = await analyzeResource(userId, params.id);
 
     if (!result.ok) {
-      return jsonError(result.error ?? "Analysis failed", 422);
+      // analyzeResource reports its own user-facing reason (unreadable file,
+      // unsupported type); it never surfaces provider internals.
+      throw unprocessable(result.error ?? "Analysis failed");
     }
+
     return jsonOk({ status: result.status ?? "done" });
-  } catch (err) {
-    logError("Vault.Analyze", err);
-    return jsonError("Internal server error", 500);
-  }
-}
+  },
+});

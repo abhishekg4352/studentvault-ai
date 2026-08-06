@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import { createRoute, RATE_LIMITS } from "@/lib/api";
+import {
+  chatMessagesSchema,
+  endsWithUserMessage,
+  LAST_MESSAGE_RULE,
+} from "@/lib/api/schemas";
 import { getProvider } from "@/lib/ai/providers";
 import { SYSTEM_PROMPT } from "@/lib/ai/prompts/system";
 import { logError } from "@/lib/logger";
@@ -13,22 +18,12 @@ import type { ChatChunk } from "@/types/chat";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const messageSchema = z.object({
-  role: z.enum(["user", "assistant", "system"]),
-  content: z.string().min(1).max(20_000),
-});
-
 const bodySchema = z
   .object({
-    // Capped so a caller cannot push an unbounded transcript — and therefore an
-    // unbounded token bill — through the provider in a single request.
-    messages: z.array(messageSchema).min(1).max(50),
+    messages: chatMessagesSchema,
     documentId: z.string().uuid().optional(),
   })
-  .refine((b) => b.messages[b.messages.length - 1]?.role === "user", {
-    message: "the last message must be from the user",
-    path: ["messages"],
-  });
+  .refine(endsWithUserMessage, LAST_MESSAGE_RULE);
 
 /** POST /api/chat — general chat, streamed over SSE. */
 export const POST = createRoute({
