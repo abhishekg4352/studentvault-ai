@@ -1,46 +1,48 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { listNotes, createNote, type NoteInput } from "@/lib/workspace/notes";
-import { jsonError, jsonOk } from "@/lib/response";
+import { z } from "zod";
+
+import { createRoute, RATE_LIMITS, upstreamFailure } from "@/lib/api";
+import { uuidParams } from "@/lib/api/schemas";
+import { logError } from "@/lib/logger";
+import { listNotes, createNote } from "@/lib/workspace/notes";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
+// Shape and type only. workspace_notes has no length constraints in the
+// schema, and adding one here would be a product decision rather than an
+// engineering one — tracked separately.
+const createSchema = z.object({
+  title: z.string().optional(),
+  content: z.string().default(""),
+  kind: z.enum(["personal", "ai", "pinned", "markdown"]).optional(),
+  color: z.string().nullable().default(null),
+});
 
-  const { id } = await params;
-  const notes = await listNotes(user.id, id);
-  return jsonOk({ notes });
-}
+/** GET /api/workspace/[id]/notes — the caller's notes on this document. */
+export const GET = createRoute({
+  params: uuidParams,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params }) => {
+    // listNotes scopes by userId, so a foreign document simply yields none.
+    const notes = await listNotes(userId, params.id);
+    return jsonOk({ notes }, { meta: { total: notes.length } });
+  },
+});
 
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
+/** POST /api/workspace/[id]/notes — create a note. */
+export const POST = createRoute({
+  params: uuidParams,
+  body: createSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params, body }) => {
+    const note = await createNote(userId, params.id, body);
 
-  const { id } = await params;
-  const body = (await req.json().catch(() => ({}))) as Partial<NoteInput>;
+    if (!note) {
+      logError("workspace/notes:create", new Error("createNote returned null"));
+      throw upstreamFailure("Could not save the note. Please try again.");
+    }
 
-  const note = await createNote(user.id, id, {
-    title: typeof body.title === "string" ? body.title : undefined,
-    content: typeof body.content === "string" ? body.content : "",
-    kind: body.kind,
-    color: typeof body.color === "string" ? body.color : null,
-  });
-
-  if (!note) return jsonError("Failed to create note", 500);
-  return jsonOk({ note });
-}
+    return jsonOk({ note }, { status: 201 });
+  },
+});

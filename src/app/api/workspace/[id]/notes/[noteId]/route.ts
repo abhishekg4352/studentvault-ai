@@ -1,45 +1,51 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { updateNote, deleteNote, type NoteInput } from "@/lib/workspace/notes";
-import { jsonError, jsonOk } from "@/lib/response";
+import { z } from "zod";
+
+import { createRoute, notFound, RATE_LIMITS } from "@/lib/api";
+import { updateNote, deleteNote } from "@/lib/workspace/notes";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface RouteParams {
-  params: Promise<{ id: string; noteId: string }>;
-}
+const paramsSchema = z.object({
+  id: z.string().uuid(),
+  noteId: z.string().uuid(),
+});
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: RouteParams
-): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
+// Shape and type only — see the notes collection route on length limits.
+const patchSchema = z
+  .object({
+    title: z.string().optional(),
+    content: z.string().optional(),
+    kind: z.enum(["personal", "ai", "pinned", "markdown"]).optional(),
+    color: z.string().nullable().optional(),
+  })
+  // An empty PATCH is almost always a client bug; rejecting it surfaces that
+  // instead of silently performing a no-op write.
+  .refine((b) => Object.keys(b).length > 0, {
+    message: "at least one field must be provided",
+  });
 
-  const { noteId } = await params;
-  const body = (await req.json().catch(() => ({}))) as Partial<NoteInput>;
+/** PATCH /api/workspace/[id]/notes/[noteId] */
+export const PATCH = createRoute({
+  params: paramsSchema,
+  body: patchSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params, body }) => {
+    // updateNote scopes by userId, so another user's note is simply not found.
+    const note = await updateNote(userId, params.noteId, body);
+    if (!note) throw notFound("Note not found");
+    return jsonOk({ note });
+  },
+});
 
-  const note = await updateNote(user.id, noteId, body);
-  if (!note) return jsonError("Note not found", 404);
-  return jsonOk({ note });
-}
-
-export async function DELETE(
-  _req: NextRequest,
-  { params }: RouteParams
-): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
-
-  const { noteId } = await params;
-  const ok = await deleteNote(user.id, noteId);
-  if (!ok) return jsonError("Note not found", 404);
-  return jsonOk({ deleted: true });
-}
+/** DELETE /api/workspace/[id]/notes/[noteId] */
+export const DELETE = createRoute({
+  params: paramsSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params }) => {
+    const ok = await deleteNote(userId, params.noteId);
+    if (!ok) throw notFound("Note not found");
+    return jsonOk({ deleted: true });
+  },
+});
