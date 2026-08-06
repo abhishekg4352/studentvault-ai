@@ -49,3 +49,6 @@ _desktop-env-backup/
 
 # codex dev logs
 .codex-next-dev*.log
+
+# RLS test credentials (dedicated test project only)
+.env.test.local
