@@ -13,18 +13,22 @@ export type ApiErrorCode =
   | "forbidden"
   | "not_found"
   | "invalid_input"
+  | "conflict"
+  | "unprocessable"
   | "rate_limited"
   | "upstream_failure"
   | "internal";
 
 const STATUS_BY_CODE: Record<ApiErrorCode, number> = {
+  invalid_input: 400,
   unauthorized: 401,
   forbidden: 403,
   not_found: 404,
-  invalid_input: 400,
+  conflict: 409,
+  unprocessable: 422,
   rate_limited: 429,
-  upstream_failure: 502,
   internal: 500,
+  upstream_failure: 502,
 };
 
 export class ApiError extends Error {
@@ -58,6 +62,19 @@ export const notFound = (message = "Not found") =>
 
 export const invalidInput = (message: string) =>
   new ApiError("invalid_input", message);
+
+/** The request is well-formed but conflicts with current state (duplicate, version clash). */
+export const conflict = (message: string) => new ApiError("conflict", message);
+
+/**
+ * Syntactically valid but semantically impossible — use when the input parsed
+ * cleanly yet cannot be acted on (e.g. a PDF with no extractable text).
+ */
+export const unprocessable = (message: string) =>
+  new ApiError("unprocessable", message);
+
+export const forbidden = (message = "Forbidden") =>
+  new ApiError("forbidden", message);
 
 export const rateLimited = (retryAfterSeconds: number) =>
   new ApiError("rate_limited", "Too many requests. Please slow down.", {

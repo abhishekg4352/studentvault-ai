@@ -5,6 +5,7 @@ import type { z } from "zod";
 
 import { createClient } from "@/lib/supabase/server";
 import { logError } from "@/lib/logger";
+import { jsonError } from "@/lib/response";
 
 import { ApiError, invalidInput, rateLimited, unauthorized } from "./errors";
 import { checkRateLimit, type RateLimitRule } from "./rate-limit";
@@ -38,17 +39,6 @@ export interface RouteConfig<TBody, TParams> {
 
 /** Next.js 15 passes dynamic segments as a promise. */
 type SegmentData = { params: Promise<Record<string, string>> };
-
-function jsonError(
-  message: string,
-  status: number,
-  headers?: Record<string, string>
-): Response {
-  return new Response(JSON.stringify({ ok: false, error: message }), {
-    status,
-    headers: { "Content-Type": "application/json", ...headers },
-  });
-}
 
 /**
  * Wraps a route handler with authentication, rate limiting, input validation
@@ -124,7 +114,9 @@ export function createRoute<TBody = undefined, TParams = undefined>(
       if (err instanceof ApiError) {
         // Client errors are expected traffic; only log genuine faults.
         if (err.status >= 500) logError(req.nextUrl.pathname, err);
-        return jsonError(err.message, err.status, err.headers);
+        // err.headers carries Retry-After on 429 — pass it through the init
+        // object, not positionally, or the header is silently dropped.
+        return jsonError(err.message, err.status, { headers: err.headers });
       }
 
       // Never let an unexpected error's details reach the client.
