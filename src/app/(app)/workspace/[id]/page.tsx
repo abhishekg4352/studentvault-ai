@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
 
 import { DocumentManager } from "@/lib/workspace/document";
-import { Workspace } from "@/components/workspace/Workspace";
+import { WorkspaceShell } from "@/components/workspace-v2/WorkspaceShell";
 
 export const metadata = {
-  title: "Workspace | StudentVault",
-  description: "AI-powered workspace for your documents.",
+  title: "AI Learning Workspace | StudentVault",
+  description: "Split-screen AI workspace for your documents.",
 };
 
 interface WorkspacePageProps {
@@ -36,5 +36,5 @@ export default async function WorkspacePage({ params }: WorkspacePageProps) {
     notFound();
   }
 
-  return <Workspace initialDocument={document} />;
+  return <WorkspaceShell initialDocument={document} />;
 }
