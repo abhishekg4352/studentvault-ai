@@ -8,9 +8,11 @@ import {
   CalendarCheck,
   FileStack,
   FolderLock,
+  GraduationCap,
   LayoutDashboard,
   LogOut,
   Menu,
+  Pencil,
   X,
   Sparkles,
   Timer,
@@ -29,7 +31,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import type { Profile } from "@/lib/supabase/types";
+import { shortProfileLabel } from "@/lib/profile/profile";
+import type { Profile, StudentProfile } from "@/lib/supabase/types";
 
 const iconMap = {
   LayoutDashboard,
@@ -44,7 +47,7 @@ const iconMap = {
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: "LayoutDashboard" as const },
   { href: "/tasks", label: "Tasks", icon: "Calendar" as const },
-  { href: "/vault", label: "Resource Vault", icon: "FolderLock" as const },
+  { href: "/vault", label: "Smart Vault", icon: "FolderLock" as const },
   { href: "/papers", label: "Previous Papers", icon: "FileStack" as const },
   { href: "/tools/attendance", label: "Attendance", icon: "CalendarCheck" as const },
   { href: "/tools/gpa", label: "GPA Calculator", icon: "Calculator" as const },
@@ -54,10 +57,13 @@ const navItems = [
 export function AppSidebar({
   profile,
   userEmail,
+  studentProfile,
 }: {
   profile: Profile | null;
   userEmail: string;
+  studentProfile?: StudentProfile | null;
 }) {
+  const profileLabel = studentProfile ? shortProfileLabel(studentProfile) : null;
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -127,6 +133,19 @@ export function AppSidebar({
               <Sparkles className="h-3.5 w-3.5 text-primary" />
               My Account
             </DropdownMenuLabel>
+            {profileLabel && (
+              <div className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
+                <GraduationCap className="h-3.5 w-3.5 text-primary" />
+                <span className="truncate">{profileLabel}</span>
+              </div>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link href="/profile" className="flex w-full items-center gap-2">
+                <Pencil className="h-4 w-4" />
+                {profileLabel ? "Edit my profile" : "Set up my profile"}
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild className="focus:bg-destructive/10">
               <form action={signOut} className="w-full">

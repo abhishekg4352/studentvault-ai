@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Calculator, Plus, Trash2, GraduationCap, Sigma } from "lucide-react";
+import { Plus, Trash2, GraduationCap, Sigma } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { GRADING_SCALES, GRADE_PRESETS, getGpaLabel, type GradingScale } from "@/lib/constants";
+import { saveStudentMetric } from "@/lib/dashboard/actions";
 
 type Course = {
   id: string;
@@ -64,6 +65,24 @@ export function GpaCalculator() {
 
   const gpaInfo = getGpaLabel(result.gpa, scale);
   const maxGrade = GRADING_SCALES[scale].max;
+
+  // Persist the latest calculation so the dashboard's CGPA card stays live.
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (result.totalCredits === 0) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      void saveStudentMetric("gpa", {
+        gpa: Math.round(result.gpa * 100) / 100,
+        label: gpaInfo.label,
+        scale,
+        credits: result.totalCredits,
+      });
+    }, 800);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [result.gpa, result.totalCredits, scale, gpaInfo.label]);
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -205,19 +224,6 @@ export function GpaCalculator() {
         </div>
       </div>
 
-      {/* Formula Card */}
-      <div className="rounded-xl border border-border/40 bg-gradient-to-br from-background via-background to-primary/[0.02] p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <Calculator className="h-4 w-4 text-primary" />
-          <h3 className="font-semibold text-sm">Formula</h3>
-        </div>
-        <p className="font-mono text-sm text-muted-foreground">
-          GPA = &Sigma;(Grade &times; Credits) / &Sigma;(Credits)
-        </p>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Weighted average based on credit hours. Add all courses for your semester GPA.
-        </p>
-      </div>
     </div>
   );
 }

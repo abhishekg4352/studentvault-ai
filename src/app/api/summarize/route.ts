@@ -55,9 +55,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   // Look up the document, verify ownership, then derive storage path server-side
   const { data: doc, error: docError } = await supabase
     .from("documents")
-    .select("file_path, mime_type, owner_id")
+    .select("storage_path, mime_type, owner_id")
     .eq("id", body.documentId)
-    .single<{ file_path: string | null; mime_type: string | null; owner_id: string }>();
+    .single<{ storage_path: string | null; mime_type: string | null; owner_id: string }>();
 
   if (docError || !doc) {
     return jsonError("Document not found", 404);
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   let pdfBuffer: Buffer;
   try {
-    pdfBuffer = await downloadPdfFromStorage(doc.file_path!);
+    pdfBuffer = await downloadPdfFromStorage(doc.storage_path!);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to download PDF";
     return jsonError(msg, 404);
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     for await (const delta of provider.chat(
       [{ role: "user", content: userPrompt }],
-      { system: SUMMARIZE_SYSTEM_PROMPT, temperature: 0.3 }
+      { system: SUMMARIZE_SYSTEM_PROMPT, temperature: 0.3, format: "json" }
     )) {
       fullRaw += delta;
     }

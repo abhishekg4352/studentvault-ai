@@ -166,7 +166,6 @@ export async function buildLearningHub(
     cachedSections,
   });
 
-  const provider = await getProvider();
   const model = process.env.OLLAMA_MODEL ?? "unknown";
 
   await writeLearningCache({
@@ -174,7 +173,7 @@ export async function buildLearningHub(
     userId: document.userId,
     action: "learning_hub",
     content: result as unknown as Json,
-    provider: provider.id,
+    provider: process.env.AI_PROVIDER ?? "unknown",
     model,
   });
 

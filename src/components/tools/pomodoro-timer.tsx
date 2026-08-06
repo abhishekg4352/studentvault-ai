@@ -3,17 +3,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Brain,
+  Check,
   Coffee,
   Flame,
+  Minus,
   Pause,
+  Pencil,
   Play,
+  Plus,
   RotateCcw,
   Settings2,
   SkipForward,
   Timer,
   Volume2,
   VolumeX,
-  Brain,
+  X,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +36,8 @@ import {
   type PersistedPomodoroState,
   type PomodoroSettings,
 } from "@/lib/pomodoro-storage";
+import { playCompletionSound } from "@/lib/sound";
+import { recordStudySession } from "@/lib/dashboard/actions";
 import { cn } from "@/lib/utils";
 
 type TimerMode = "focus" | "shortBreak" | "longBreak";
@@ -58,43 +65,6 @@ const MODE_META: Record<
     ring: "stroke-sky-500",
   },
 };
-
-function beep() {
-  try {
-    const Ctx =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext: typeof AudioContext })
-        .webkitAudioContext;
-    const ctx = new Ctx();
-    [880, 1174.66].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.18);
-      gain.gain.exponentialRampToValueAtTime(
-        0.25,
-        ctx.currentTime + i * 0.18 + 0.02
-      );
-      gain.gain.exponentialRampToValueAtTime(
-        0.0001,
-        ctx.currentTime + i * 0.18 + 0.4
-      );
-      osc.start(ctx.currentTime + i * 0.18);
-      osc.stop(ctx.currentTime + i * 0.18 + 0.45);
-    });
-    // Close the context after playback so we don't exhaust the browser's
-    // live AudioContext limit (Chrome allows ~6) and break the sound.
-    const lastStop = ctx.currentTime + 0.18 + 0.5;
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, lastStop * 1000);
-  } catch {
-    // audio not available — ignore
-  }
-}
 
 function notify(title: string, body: string) {
   try {
@@ -126,6 +96,8 @@ export function PomodoroTimer() {
     () => persisted?.completedToday ?? 0
   );
   const [showSettings, setShowSettings] = useState(false);
+  const [editingTime, setEditingTime] = useState(false);
+  const [draftTime, setDraftTime] = useState("");
 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const modeRef = useRef<TimerMode>(mode);
@@ -179,10 +151,19 @@ export function PomodoroTimer() {
   const finishMode = useCallback(() => {
     const wasFocus = modeRef.current === "focus";
 
+    setEditingTime(false);
+
     if (wasFocus) {
       cycleCountRef.current += 1;
       const count = cycleCountRef.current;
       setCompletedToday((c) => c + 1);
+
+      // Record the completed focus session so the dashboard can show real
+      // study hours and streak data.
+      void recordStudySession({
+        minutes: settingsRef.current.focusMinutes,
+        source: "pomodoro",
+      });
 
       const longBreakDue =
         count % settingsRef.current.longBreakInterval === 0;
@@ -209,7 +190,7 @@ export function PomodoroTimer() {
     }
 
     if (settingsRef.current.soundOn) {
-      beep();
+      playCompletionSound();
     }
   }, []);
 
@@ -264,6 +245,7 @@ export function PomodoroTimer() {
 
   const reset = useCallback(() => {
     setIsRunning(false);
+    setEditingTime(false);
     setSecondsLeft(
       mode === "focus"
         ? settings.focusMinutes * 60
@@ -281,6 +263,7 @@ export function PomodoroTimer() {
   const switchMode = useCallback(
     (next: TimerMode) => {
       setIsRunning(false);
+      setEditingTime(false);
       setMode(next);
       setSecondsLeft(
         next === "focus"
@@ -330,6 +313,47 @@ export function PomodoroTimer() {
     value: number | boolean
   ) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
+  };
+
+  /** Parse an MM:SS (or bare-minutes) string into seconds, clamped to 1s–180min. */
+  const applyTimeEdit = () => {
+    const trimmed = draftTime.trim();
+    setEditingTime(false);
+    if (!trimmed) return;
+
+    const parts = trimmed.split(":");
+    let totalSeconds: number | null = null;
+
+    if (parts.length === 1) {
+      const mins = Number(parts[0]);
+      totalSeconds = Number.isFinite(mins) ? mins * 60 : null;
+    } else if (parts.length === 2) {
+      const mins = Number(parts[0]);
+      const secs = Number(parts[1]);
+      totalSeconds =
+        Number.isFinite(mins) && Number.isFinite(secs)
+          ? mins * 60 + Math.min(59, Math.max(0, Math.round(secs)))
+          : null;
+    }
+
+    if (totalSeconds === null) return;
+    const clampedSeconds = Math.max(
+      1,
+      Math.min(180 * 60, Math.round(totalSeconds))
+    );
+    setSecondsLeft(clampedSeconds);
+
+    // Persist the edited duration as this mode's default for future sessions
+    const minutes = Math.round((clampedSeconds / 60) * 100) / 100;
+    if (mode === "focus") updateSetting("focusMinutes", minutes);
+    else if (mode === "shortBreak") updateSetting("shortBreakMinutes", minutes);
+    else updateSetting("longBreakMinutes", minutes);
+  };
+
+  /** Nudge the current session time by a delta (seconds), clamped to 1s–180min. */
+  const nudgeTime = (deltaSeconds: number) => {
+    setEditingTime(false);
+    setSecondsLeft((s) => Math.max(1, Math.min(180 * 60, s + deltaSeconds)));
   };
 
   return (
@@ -386,14 +410,64 @@ export function PomodoroTimer() {
             />
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <motion.p
-              key={timeLabel}
-              initial={{ opacity: 0.4, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="text-5xl font-bold tabular-nums tracking-tight sm:text-6xl"
-            >
-              {timeLabel}
-            </motion.p>
+            {editingTime ? (
+              <div className="flex flex-col items-center gap-3">
+                <Input
+                  autoFocus
+                  value={draftTime}
+                  onChange={(e) => setDraftTime(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") applyTimeEdit();
+                    if (e.key === "Escape") setEditingTime(false);
+                  }}
+                  aria-label="Edit timer time (MM:SS)"
+                  className="w-36 text-center text-2xl font-bold tabular-nums tracking-tight"
+                />
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    onClick={applyTimeEdit}
+                    className="h-8 gap-1 px-3 text-xs"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    Save
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setEditingTime(false)}
+                    className="h-8 gap-1 px-3 text-xs"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftTime(timeLabel);
+                  setEditingTime(true);
+                }}
+                className="group/time flex flex-col items-center outline-none transition-opacity hover:opacity-90"
+                aria-label="Edit timer time"
+                title="Click to edit time"
+              >
+                <motion.p
+                  key={timeLabel}
+                  initial={{ opacity: 0.4, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="text-5xl font-bold tabular-nums tracking-tight sm:text-6xl"
+                >
+                  {timeLabel}
+                </motion.p>
+                <span className="mt-1 flex items-center gap-1 text-[11px] font-medium text-muted-foreground/80 opacity-0 transition-opacity group-hover/time:opacity-100">
+                  <Pencil className="h-3 w-3" />
+                  Click to edit
+                </span>
+              </button>
+            )}
             <p
               className={cn(
                 "mt-1 flex items-center gap-1 text-sm font-medium",
@@ -404,6 +478,50 @@ export function PomodoroTimer() {
               {MODE_META[mode].label}
             </p>
           </div>
+        </div>
+
+        {/* Quick adjust */}
+        <div className="relative mt-5 flex items-center justify-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => nudgeTime(-5 * 60)}
+            aria-label="Subtract 5 minutes"
+            className="h-7 gap-1 rounded-full px-2.5 text-xs text-muted-foreground"
+          >
+            <Minus className="h-3 w-3" />
+            5 min
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => nudgeTime(-60)}
+            aria-label="Subtract 1 minute"
+            className="h-7 gap-1 rounded-full px-2.5 text-xs text-muted-foreground"
+          >
+            <Minus className="h-3 w-3" />
+            1 min
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => nudgeTime(60)}
+            aria-label="Add 1 minute"
+            className="h-7 gap-1 rounded-full px-2.5 text-xs text-muted-foreground"
+          >
+            <Plus className="h-3 w-3" />
+            1 min
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => nudgeTime(5 * 60)}
+            aria-label="Add 5 minutes"
+            className="h-7 gap-1 rounded-full px-2.5 text-xs text-muted-foreground"
+          >
+            <Plus className="h-3 w-3" />
+            5 min
+          </Button>
         </div>
 
         {/* Controls */}

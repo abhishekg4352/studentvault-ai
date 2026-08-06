@@ -1,12 +1,17 @@
 "use client";
 
-import { type LucideIcon, Inbox } from "lucide-react";
+import { BookOpen, Inbox } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 
+const iconMap = {
+  BookOpen,
+  Inbox,
+};
+
 interface EmptyStateProps {
-  icon?: LucideIcon;
+  icon?: keyof typeof iconMap;
   title: string;
   description: string;
   actionLabel?: string;
@@ -15,13 +20,15 @@ interface EmptyStateProps {
 }
 
 export function EmptyState({
-  icon: Icon = Inbox,
+  icon = "Inbox",
   title,
   description,
   actionLabel,
   actionHref,
   onAction,
 }: EmptyStateProps) {
+  const Icon = iconMap[icon];
+
   return (
     <Card className="border-dashed bg-background/40 backdrop-blur-md">
       <CardContent className="flex flex-col items-center gap-3 py-16 text-center">

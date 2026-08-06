@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { AlertTriangle, CalendarCheck, CheckCircle2, BarChart3, BookOpen } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { saveStudentMetric } from "@/lib/dashboard/actions";
 
 export function AttendanceCalculator() {
   const [totalClasses, setTotalClasses] = useState(60);
@@ -33,6 +34,24 @@ export function AttendanceCalculator() {
   const progressColor = stats.isSafe
     ? "bg-gradient-to-r from-emerald-500 to-emerald-400"
     : "bg-gradient-to-r from-red-500 to-red-400";
+
+  // Persist the latest calculation so the dashboard's attendance card stays live.
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      void saveStudentMetric("attendance", {
+        currentPercent: Math.round(stats.currentPercent * 10) / 10,
+        requiredPercent,
+        canMiss: stats.canMiss,
+        needToAttend: stats.needToAttend,
+        isSafe: stats.isSafe,
+      });
+    }, 800);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [stats, requiredPercent]);
 
   return (
     <div className="space-y-6 animate-fade-in">

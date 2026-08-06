@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { AppSidebar } from "@/components/app/app-sidebar";
 import { createClient } from "@/lib/supabase/server";
+import { getStudentProfile } from "@/lib/profile/actions";
 import type { Profile } from "@/lib/supabase/types";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -19,9 +20,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     .eq("id", user.id)
     .single<Profile>();
 
+  const studentProfile = await getStudentProfile();
+
   return (
     <div className="min-h-screen bg-muted/20">
-      <AppSidebar profile={profile} userEmail={user.email ?? ""} />
+      <AppSidebar
+        profile={profile}
+        userEmail={user.email ?? ""}
+        studentProfile={studentProfile}
+      />
       <div className="lg:pl-64">
         <main className="min-h-screen pt-16 lg:pt-0">
           <div className="mx-auto max-w-6xl p-6">{children}</div>
