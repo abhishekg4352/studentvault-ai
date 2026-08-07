@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
+import { logError } from "@/lib/logger";
 import type { Resource } from "@/lib/supabase/types";
 import {
   normalizeResourceType,
@@ -15,6 +16,39 @@ import type {
   LibraryResource,
   ShareScope,
 } from "@/lib/library/types";
+
+/**
+ * Logs the real cause of a failed resource write.
+ *
+ * These functions return `Resource | null`, which tells the caller *that* the
+ * write failed but not *why* — the PostgrestError carries the Postgres code,
+ * message, details and hint, and discarding it makes the failure
+ * undiagnosable from logs alone. That is what happened with
+ * `[upload:resource] createFileResource returned null`: the message named the
+ * symptom and destroyed the evidence.
+ *
+ * `code` is the most useful field:
+ *   42P01 undefined_table        — the migration was never applied
+ *   42703 undefined_column       — schema drift
+ *   23502 not_null_violation
+ *   23503 foreign_key_violation  — e.g. no matching profiles row
+ *   23514 check_violation
+ *   42501 insufficient_privilege — RLS rejected the write
+ *   PGRST116                     — insert succeeded but the row was not
+ *                                  returned, i.e. the SELECT policy hid it
+ */
+function logResourceWriteFailure(
+  context: string,
+  error: { message?: string; code?: string; details?: string; hint?: string } | null,
+  meta: Record<string, unknown>
+): void {
+  logError(context, error ?? new Error("no row returned and no error reported"), {
+    postgresCode: error?.code ?? null,
+    details: error?.details ?? null,
+    hint: error?.hint ?? null,
+    ...meta,
+  });
+}
 
 // ============================================================================
 // Smart Vault resource domain — searchable, taggable, analyzable resources.
@@ -183,7 +217,15 @@ export async function createFileResource(input: CreateFileResourceInput): Promis
     .select("*")
     .single<Resource>();
 
-  if (error || !data) return null;
+  if (error || !data) {
+    logResourceWriteFailure("library:createFileResource", error, {
+      ownerId: input.ownerId,
+      documentId: input.documentId ?? null,
+      resourceType,
+      hasStoragePath: !!input.storagePath,
+    });
+    return null;
+  }
   return data;
 }
 
@@ -213,7 +255,13 @@ export async function createLinkResource(input: CreateLinkResourceInput): Promis
     .select("*")
     .single<Resource>();
 
-  if (error || !data) return null;
+  if (error || !data) {
+    logResourceWriteFailure("library:createLinkResource", error, {
+      ownerId: input.ownerId,
+      resourceType,
+    });
+    return null;
+  }
   return data;
 }
 

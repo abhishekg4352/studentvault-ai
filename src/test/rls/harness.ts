@@ -127,7 +127,9 @@ export const OWNED_TABLES: { table: string; ownerColumn: string }[] = [
   { table: "recommendations", ownerColumn: "user_id" },
   { table: "study_sessions", ownerColumn: "user_id" },
   { table: "student_metrics", ownerColumn: "user_id" },
-  { table: "resources", ownerColumn: "user_id" },
+  // `resources` uses owner_id, not user_id — it references profiles(id) like
+  // `documents` does. The child tables below use user_id.
+  { table: "resources", ownerColumn: "owner_id" },
   { table: "resource_bookmarks", ownerColumn: "user_id" },
   { table: "resource_views", ownerColumn: "user_id" },
   { table: "resource_history", ownerColumn: "user_id" },
