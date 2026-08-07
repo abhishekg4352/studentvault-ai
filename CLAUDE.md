@@ -17,6 +17,23 @@ someone shipping a college project.** Prioritise scalability, maintainability,
 performance, security, DX, UX, code quality, and architecture — in that spirit, never
 trading architecture for short-term speed.
 
+## Project status — the foundation is frozen
+
+Sprints Alpha and Beta are closed. **Platform engineering is frozen.** Only
+these may modify the foundation:
+
+- Critical bugs
+- Security fixes
+- Production deployment work
+- Release blockers
+
+Everything else builds *on top of* it. **Architecture changes now require
+explicit approval** — propose, do not proceed.
+
+The next phase is Product Development, which begins after deployment
+verification is complete. Until the RLS suite has actually run, authorization is
+STATICALLY VERIFIED, not VERIFIED (see Verification levels below).
+
 ## Commands
 
 ```bash
@@ -56,6 +73,11 @@ suite has actually run, its correctness is STATICALLY VERIFIED — never VERIFIE
 
 State the level whenever a claim could reasonably be mistaken for something
 stronger. Do not label the obvious ("VERIFIED: the file exists").
+
+**Accuracy is more valuable than confidence.** Prefer "I don't know" over
+"I think", and "UNVERIFIED" over "probably". Trust is earned by making
+uncertainty visible, not by sounding certain. An overstated claim that later
+proves wrong costs more than an honest gap ever does.
 
 ## Product decisions vs engineering decisions
 
