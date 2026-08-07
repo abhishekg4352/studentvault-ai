@@ -1,62 +1,55 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { jsonError, jsonOk } from "@/lib/response";
+import { z } from "zod";
+
+import { createRoute, RATE_LIMITS, upstreamFailure } from "@/lib/api";
 import { createLinkResource } from "@/lib/library/resources";
 import { logError } from "@/lib/logger";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest) {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+const bodySchema = z.object({
+  // Restricted to http/https: the URL is fetched server-side, so permitting
+  // other schemes (file:, gopher:, data:) would turn this into an SSRF vector.
+  url: z
+    .string()
+    .trim()
+    .url("Invalid URL")
+    .refine(
+      (value) => {
+        try {
+          return ["http:", "https:"].includes(new URL(value).protocol);
+        } catch {
+          return false;
+        }
+      },
+      { message: "Only http/https URLs are supported" }
+    ),
+  title: z.string().trim().min(1).nullable().default(null),
+  description: z.string().trim().min(1).nullable().default(null),
+});
 
-    if (!user) return jsonError("Unauthorized", 401);
-
-    let body: { url?: unknown; title?: unknown; description?: unknown };
-    try {
-      body = (await request.json()) as typeof body;
-    } catch {
-      return jsonError("Invalid JSON body");
-    }
-
-    const url = typeof body.url === "string" ? body.url.trim() : "";
-    if (!url) return jsonError("url is required");
-
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      return jsonError("Invalid URL");
-    }
-    if (!["http:", "https:"].includes(parsed.protocol)) {
-      return jsonError("Only http/https URLs are supported");
-    }
-
-    const title =
-      typeof body.title === "string" && body.title.trim()
-        ? body.title.trim()
-        : null;
-    const description =
-      typeof body.description === "string" && body.description.trim()
-        ? body.description.trim()
-        : null;
-
+/** POST /api/vault/links — save an external link as a resource. */
+export const POST = createRoute({
+  body: bodySchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, body }) => {
     const resource = await createLinkResource({
-      ownerId: user.id,
-      url: parsed.toString(),
-      title,
-      description,
+      ownerId: userId,
+      // Normalised through URL() so what is stored is canonical.
+      url: new URL(body.url).toString(),
+      title: body.title,
+      description: body.description,
     });
 
-    if (!resource) return jsonError("Failed to create resource", 500);
+    if (!resource) {
+      logError("vault/links:create", new Error("createLinkResource returned null"));
+      throw upstreamFailure("Could not save the link. Please try again.");
+    }
 
-    return jsonOk({ resourceId: resource.id, aiStatus: resource.ai_status });
-  } catch (err) {
-    logError("Vault.Links", err);
-    return jsonError("Internal server error", 500);
-  }
-}
+    return jsonOk(
+      { resourceId: resource.id, aiStatus: resource.ai_status },
+      { status: 201 }
+    );
+  },
+});

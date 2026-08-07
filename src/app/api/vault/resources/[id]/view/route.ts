@@ -1,43 +1,26 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { jsonError, jsonOk } from "@/lib/response";
+import { createRoute, RATE_LIMITS } from "@/lib/api";
+import { uuidParams } from "@/lib/api/schemas";
+import { assertResourceAccess } from "@/lib/library/access";
 import { recordView, markOpened } from "@/lib/library/activity";
-import { logError } from "@/lib/logger";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return jsonError("Unauthorized", 401);
+/** POST /api/vault/resources/[id]/view — record that the resource was opened. */
+export const POST = createRoute({
+  params: uuidParams,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params }) => {
+    await assertResourceAccess(userId, params.id);
 
-    const { id } = await params;
-
-    // Verify the resource is accessible (own or shared).
-    const { data: resource } = await supabase
-      .from("resources")
-      .select("owner_id, share_scope")
-      .eq("id", id)
-      .maybeSingle<{ owner_id: string; share_scope: string }>();
-
-    if (!resource) return jsonError("Resource not found", 404);
-    const accessible =
-      resource.owner_id === user.id ||
-      ["public", "class", "university", "friends"].includes(resource.share_scope);
-    if (!accessible) return jsonError("Forbidden", 403);
-
-    await Promise.all([recordView(user.id, id), markOpened(user.id, id)]);
+    // Independent writes; running them in parallel halves the latency of what
+    // is a fire-and-forget call from the client's point of view.
+    await Promise.all([
+      recordView(userId, params.id),
+      markOpened(userId, params.id),
+    ]);
 
     return jsonOk({ ok: true });
-  } catch (err) {
-    logError("Vault.View", err);
-    return jsonError("Internal server error", 500);
-  }
-}
+  },
+});

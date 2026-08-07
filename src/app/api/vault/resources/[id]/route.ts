@@ -1,108 +1,68 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { jsonError, jsonOk } from "@/lib/response";
+import { z } from "zod";
+
+import { createRoute, RATE_LIMITS, upstreamFailure } from "@/lib/api";
+import { uuidParams } from "@/lib/api/schemas";
+import { assertResourceOwner } from "@/lib/library/access";
 import { updateResource, deleteResource } from "@/lib/library/resources";
 import { logError } from "@/lib/logger";
-import type { ShareScope } from "@/lib/library/types";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const SHARE_SCOPES: ShareScope[] = ["private", "friends", "public", "class", "university"];
+const patchSchema = z
+  .object({
+    title: z.string().trim().optional(),
+    description: z.string().trim().optional(),
+    shareScope: z
+      .enum(["private", "friends", "public", "class", "university"])
+      .optional(),
+    difficulty: z.string().optional(),
+    isPinned: z.boolean().optional(),
+    isArchived: z.boolean().optional(),
+    isCompleted: z.boolean().optional(),
+    language: z.string().optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, {
+    message: "at least one field must be provided",
+  });
 
-interface PatchBody {
-  title?: unknown;
-  description?: unknown;
-  shareScope?: unknown;
-  difficulty?: unknown;
-  isPinned?: unknown;
-  isArchived?: unknown;
-  isCompleted?: unknown;
-  language?: unknown;
-}
+/**
+ * PATCH /api/vault/resources/[id]
+ *
+ * Only the owner may modify a resource — a shared resource can be read and
+ * bookmarked, but not edited.
+ */
+export const PATCH = createRoute({
+  params: uuidParams,
+  body: patchSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params, body }) => {
+    await assertResourceOwner(userId, params.id);
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return jsonError("Unauthorized", 401);
-
-    const { id } = await params;
-
-    // Ownership check.
-    const { data: owned } = await supabase
-      .from("resources")
-      .select("owner_id")
-      .eq("id", id)
-      .maybeSingle<{ owner_id: string }>();
-    if (!owned) return jsonError("Resource not found", 404);
-    if (owned.owner_id !== user.id) return jsonError("Forbidden", 403);
-
-    let body: PatchBody;
-    try {
-      body = (await req.json()) as PatchBody;
-    } catch {
-      return jsonError("Invalid JSON body");
+    const ok = await updateResource(userId, params.id, body);
+    if (!ok) {
+      logError("vault/resource:update", new Error("updateResource failed"));
+      throw upstreamFailure("Could not update the resource. Please try again.");
     }
 
-    const ok = await updateResource(user.id, id, {
-      title: typeof body.title === "string" ? body.title.trim() : undefined,
-      description:
-        typeof body.description === "string" ? body.description.trim() : undefined,
-      shareScope:
-        typeof body.shareScope === "string" &&
-        SHARE_SCOPES.includes(body.shareScope as ShareScope)
-          ? (body.shareScope as ShareScope)
-          : undefined,
-      difficulty:
-        typeof body.difficulty === "string" ? body.difficulty : undefined,
-      isPinned: typeof body.isPinned === "boolean" ? body.isPinned : undefined,
-      isArchived:
-        typeof body.isArchived === "boolean" ? body.isArchived : undefined,
-      isCompleted:
-        typeof body.isCompleted === "boolean" ? body.isCompleted : undefined,
-      language: typeof body.language === "string" ? body.language : undefined,
-    });
-
-    if (!ok) return jsonError("Failed to update resource", 500);
     return jsonOk({ updated: true });
-  } catch (err) {
-    logError("Vault.Patch", err);
-    return jsonError("Internal server error", 500);
-  }
-}
+  },
+});
 
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return jsonError("Unauthorized", 401);
+/** DELETE /api/vault/resources/[id] */
+export const DELETE = createRoute({
+  params: uuidParams,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params }) => {
+    await assertResourceOwner(userId, params.id);
 
-    const { id } = await params;
+    const ok = await deleteResource(userId, params.id);
+    if (!ok) {
+      logError("vault/resource:delete", new Error("deleteResource failed"));
+      throw upstreamFailure("Could not delete the resource. Please try again.");
+    }
 
-    const { data: owned } = await supabase
-      .from("resources")
-      .select("owner_id")
-      .eq("id", id)
-      .maybeSingle<{ owner_id: string }>();
-    if (!owned) return jsonError("Resource not found", 404);
-    if (owned.owner_id !== user.id) return jsonError("Forbidden", 403);
-
-    const ok = await deleteResource(user.id, id);
-    if (!ok) return jsonError("Failed to delete resource", 500);
     return jsonOk({ deleted: true });
-  } catch (err) {
-    logError("Vault.Delete", err);
-    return jsonError("Internal server error", 500);
-  }
-}
+  },
+});
