@@ -1,119 +1,60 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
 
-import { DocumentManager } from "@/lib/workspace/document";
+import { createRoute, RATE_LIMITS, upstreamFailure } from "@/lib/api";
+import { uuidParams } from "@/lib/api/schemas";
+import { logError } from "@/lib/logger";
+import { assertOwnedDocument } from "@/lib/workspace/assert-owner";
 import {
   generateFlashcards,
   generateNotes,
   generateQuestions,
   generateSummary,
 } from "@/lib/workspace/ai";
-import type { User } from "@supabase/supabase-js";
-import { jsonError, jsonOk } from "@/lib/response";
+import { jsonOk } from "@/lib/response";
 import type {
   FlashcardsResult,
   NotesResult,
   QuestionsResult,
   SummaryResult,
-  WorkspaceAction,
 } from "@/types/workspace";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface ParsedRequest {
-  action: WorkspaceAction;
-  regenerate: boolean;
-}
+const bodySchema = z.object({
+  action: z.enum(["summary", "notes", "questions", "flashcards"]),
+  regenerate: z.boolean().default(false),
+});
 
-function isWorkspaceAction(value: unknown): value is WorkspaceAction {
-  return (
-    value === "summary" ||
-    value === "notes" ||
-    value === "questions" ||
-    value === "flashcards"
-  );
-}
+const GENERATORS = {
+  summary: generateSummary,
+  notes: generateNotes,
+  questions: generateQuestions,
+  flashcards: generateFlashcards,
+} as const;
 
-function parseRequest(raw: unknown): ParsedRequest | null {
-  if (!raw || typeof raw !== "object") return null;
-  const obj = raw as Record<string, unknown>;
-  if (!isWorkspaceAction(obj.action)) return null;
-  const regenerate = obj.regenerate === true;
-  return { action: obj.action, regenerate };
-}
+/**
+ * POST /api/workspace/[id] — generate a workspace AI output.
+ *
+ * Each action runs a model completion over the document, so this carries the
+ * AI limit. Results are cached in workspace_outputs; `regenerate` forces a new
+ * completion and is therefore the expensive path.
+ */
+export const POST = createRoute({
+  params: uuidParams,
+  body: bodySchema,
+  rateLimit: RATE_LIMITS.ai,
+  handler: async ({ userId, params, body }) => {
+    const document = await assertOwnedDocument(params.id, userId);
 
-async function getAuthedUser(): Promise<{ ok: true; user: User } | { ok: false }> {
-  const supabase = await createClient();
+    try {
+      const payload: SummaryResult | NotesResult | QuestionsResult | FlashcardsResult =
+        await GENERATORS[body.action](document, { regenerate: body.regenerate });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return { ok: false };
-  return { ok: true, user };
-}
-
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  const { id } = await params;
-
-  if (!id) {
-    return jsonError("Missing workspace id", 400);
-  }
-
-  const auth = await getAuthedUser();
-  if (!auth.ok) {
-    return jsonError("Unauthorized", 401);
-  }
-
-  let rawBody: unknown;
-  try {
-    rawBody = await req.json();
-  } catch {
-    return jsonError("Invalid JSON body", 400);
-  }
-
-  const parsed = parseRequest(rawBody);
-  if (!parsed) {
-    return jsonError(
-      "Invalid request. Body must be { action: 'summary' | 'notes' | 'questions' | 'flashcards', regenerate?: boolean }",
-      400
-    );
-  }
-
-  const document = await DocumentManager.shared.load(id);
-  if (!document) {
-    return jsonError("Workspace not found or access denied", 404);
-  }
-  if (document.userId !== auth.user.id) {
-    return jsonError("Forbidden", 403);
-  }
-
-  try {
-    let payload: SummaryResult | NotesResult | QuestionsResult | FlashcardsResult;
-
-    switch (parsed.action) {
-      case "summary":
-        payload = await generateSummary(document, { regenerate: parsed.regenerate });
-        break;
-      case "notes":
-        payload = await generateNotes(document, { regenerate: parsed.regenerate });
-        break;
-      case "questions":
-        payload = await generateQuestions(document, { regenerate: parsed.regenerate });
-        break;
-      case "flashcards":
-        payload = await generateFlashcards(document, { regenerate: parsed.regenerate });
-        break;
+      return jsonOk(payload);
+    } catch (err) {
+      logError(`workspace:${body.action}`, err);
+      throw upstreamFailure("Could not generate that yet. Please try again.");
     }
-
-    return jsonOk(payload);
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to generate AI output";
-    return jsonError(message, 502);
-  }
-}
+  },
+});

@@ -1,42 +1,53 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { listSessions, createSession, type SessionInput } from "@/lib/workspace/sessions";
-import { jsonError, jsonOk } from "@/lib/response";
+import { z } from "zod";
+
+import { createRoute, RATE_LIMITS, upstreamFailure } from "@/lib/api";
+import { PRODUCT_LIMITS } from "@/config/product-limits";
+import { logError } from "@/lib/logger";
+import { listSessions, createSession } from "@/lib/workspace/sessions";
+import { jsonOk } from "@/lib/response";
 import type { Json } from "@/lib/supabase/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
+const createSchema = z.object({
+  title: z.string().optional(),
+  // A session's document set feeds multi-document chat, so it shares that
+  // ceiling rather than introducing a second, inconsistent one.
+  documentIds: z
+    .array(z.string().uuid())
+    .max(PRODUCT_LIMITS.multiDocumentChat.maxDocuments)
+    .optional(),
+  activeDocumentId: z.string().uuid().optional(),
+  settings: z.unknown().optional(),
+});
 
-  const sessions = await listSessions(user.id);
-  return jsonOk({ sessions });
-}
+/** GET /api/workspace/sessions — the caller's sessions. */
+export const GET = createRoute({
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId }) => {
+    const sessions = await listSessions(userId);
+    return jsonOk({ sessions }, { meta: { total: sessions.length } });
+  },
+});
 
-export async function POST(req: NextRequest): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
+/** POST /api/workspace/sessions */
+export const POST = createRoute({
+  body: createSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, body }) => {
+    const session = await createSession(userId, {
+      title: body.title,
+      documentIds: body.documentIds,
+      activeDocumentId: body.activeDocumentId,
+      settings: body.settings as Json | undefined,
+    });
 
-  const body = (await req.json().catch(() => ({}))) as Partial<SessionInput>;
+    if (!session) {
+      logError("workspace/sessions:create", new Error("createSession returned null"));
+      throw upstreamFailure("Could not create the session. Please try again.");
+    }
 
-  const session = await createSession(user.id, {
-    title: typeof body.title === "string" ? body.title : undefined,
-    documentIds: Array.isArray(body.documentIds)
-      ? body.documentIds.filter((d): d is string => typeof d === "string")
-      : undefined,
-    activeDocumentId:
-      typeof body.activeDocumentId === "string" ? body.activeDocumentId : undefined,
-    settings: body.settings as Json | undefined,
-  });
-
-  if (!session) return jsonError("Failed to create session", 500);
-  return jsonOk({ session });
-}
+    return jsonOk({ session }, { status: 201 });
+  },
+});

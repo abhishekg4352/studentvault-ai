@@ -64,12 +64,18 @@ export async function deleteAnnotation(
   annotationId: string
 ): Promise<boolean> {
   const supabase = await createClient();
-  const { error } = await supabase
+  // .select() makes the delete report which rows it removed. Without it
+  // Postgres reports no error when nothing matched, so deleting a row that
+  // does not exist — or belongs to someone else — looked like success and the
+  // caller's "not found" branch was unreachable.
+  const { data, error } = await supabase
     .from("document_annotations")
     .delete()
     .eq("id", annotationId)
-    .eq("user_id", userId);
-  return !error;
+    .eq("user_id", userId)
+    .select("id");
+
+  return !error && (data?.length ?? 0) > 0;
 }
 
 export async function updateAnnotationNote(

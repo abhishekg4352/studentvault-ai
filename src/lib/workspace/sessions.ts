@@ -97,10 +97,16 @@ export async function deleteSession(
   sessionId: string
 ): Promise<boolean> {
   const supabase = await createClient();
-  const { error } = await supabase
+  // .select() makes the delete report which rows it removed. Without it
+  // Postgres reports no error when nothing matched, so deleting a row that
+  // does not exist — or belongs to someone else — looked like success and the
+  // caller's "not found" branch was unreachable.
+  const { data, error } = await supabase
     .from("workspace_sessions")
     .delete()
     .eq("id", sessionId)
-    .eq("user_id", userId);
-  return !error;
+    .eq("user_id", userId)
+    .select("id");
+
+  return !error && (data?.length ?? 0) > 0;
 }
