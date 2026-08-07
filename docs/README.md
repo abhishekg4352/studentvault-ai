@@ -29,6 +29,8 @@
 | Doc | Contents |
 |---|---|
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | What shipped, plus the tag recommendation |
+| [DEPLOYMENT_READINESS.md](DEPLOYMENT_READINESS.md) | **Start here to deploy** — prerequisites, linking, migration execution, RLS setup, checklists |
+| [MIGRATION_VALIDATION.md](MIGRATION_VALIDATION.md) | Per-migration validation; records that execution has not happened |
 | [MIGRATION_NOTES.md](MIGRATION_NOTES.md) | Deployment steps and breaking changes |
 | [ARCHITECTURE_SNAPSHOT.md](ARCHITECTURE_SNAPSHOT.md) | Point-in-time structure, folders, dependency graph |
 | [ENGINEERING_METRICS.md](ENGINEERING_METRICS.md) | Measurements, with commands to reproduce them |
