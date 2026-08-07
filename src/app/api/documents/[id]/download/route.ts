@@ -1,44 +1,55 @@
-import { NextRequest } from "next/server";
-
 import {
   assertDocumentOwner,
-  authenticateVaultRequest,
-  jsonError,
-} from "@/lib/vault/ownership";
+  createRoute,
+  RATE_LIMITS,
+  upstreamFailure,
+} from "@/lib/api";
+import { uuidParams } from "@/lib/api/schemas";
+import { logError } from "@/lib/logger";
 import { downloadDocument } from "@/lib/vault/documents";
+import type { OwnedDocument } from "@/types/vault";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  const auth = await authenticateVaultRequest();
-  if (!auth.ok) return jsonError(auth.error, auth.status);
+/**
+ * GET /api/documents/[id]/download
+ *
+ * Returns the file itself rather than the JSON envelope, so it is the one
+ * migrated route that does not use jsonOk.
+ */
+export const GET = createRoute({
+  params: uuidParams,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ supabase, userId, params }) => {
+    const owned = await assertDocumentOwner<OwnedDocument>(
+      supabase,
+      params.id,
+      userId
+    );
 
-  const { id } = await params;
-  const owned = await assertDocumentOwner(id, auth.userId);
-  if (!owned.ok) return jsonError(owned.error, owned.status);
+    const result = await downloadDocument({
+      documentId: owned.id,
+      userId,
+    });
 
-  const result = await downloadDocument({
-    documentId: owned.document.id,
-    userId: auth.userId,
-  });
+    if (!result.ok || !result.body || !result.filename) {
+      logError("documents:download", new Error(result.error ?? "download failed"));
+      throw upstreamFailure("Could not download the file. Please try again.");
+    }
 
-  if (!result.ok || !result.body || !result.filename) {
-    return jsonError(result.error ?? "Download failed", 502);
-  }
+    // Quotes would terminate the filename parameter early, so strip them.
+    const safeName = result.filename.replace(/"/g, "");
 
-  const safeName = result.filename.replace(/"/g, "");
-
-  return new Response(result.body, {
-    status: 200,
-    headers: {
-      "Content-Type": result.mimeType || "application/octet-stream",
-      "Content-Length": String(result.body.byteLength),
-      "Content-Disposition": `attachment; filename="${safeName}"`,
-      "Cache-Control": "private, no-store",
-    },
-  });
-}
+    return new Response(result.body, {
+      status: 200,
+      headers: {
+        "Content-Type": result.mimeType || "application/octet-stream",
+        "Content-Length": String(result.body.byteLength),
+        "Content-Disposition": `attachment; filename="${safeName}"`,
+        // The file is private to one user; never let a shared cache hold it.
+        "Cache-Control": "private, no-store",
+      },
+    });
+  },
+});

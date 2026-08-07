@@ -95,10 +95,10 @@ export function useVaultRowActions(
         }
         const json = (await res.json()) as {
           ok: true;
-          document: { title: string };
+          data: { document: { title: string } };
         };
         setKey("rename", { status: "success", error: null });
-        return { ok: true, name: json.document.title };
+        return { ok: true, name: json.data.document.title };
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unexpected error";
         onMutated({ doc, previousName, previousIsStarred: doc.is_starred, actionKind: "rename", phase: "rollback" });
@@ -127,9 +127,12 @@ export function useVaultRowActions(
           setKey("star", { status: "error", error: message });
           return { ok: false, error: message };
         }
-        const json = (await res.json()) as { ok: true; is_starred: boolean };
+        const json = (await res.json()) as {
+          ok: true;
+          data: { is_starred: boolean };
+        };
         setKey("star", { status: "success", error: null });
-        return { ok: true, is_starred: json.is_starred };
+        return { ok: true, is_starred: json.data.is_starred };
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unexpected error";
         onMutated({ doc, previousName: doc.title, previousIsStarred, actionKind: "star", phase: "rollback" });

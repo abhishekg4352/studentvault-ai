@@ -1,77 +1,78 @@
-import { NextRequest } from "next/server";
+import { z } from "zod";
 
 import {
   assertDocumentOwner,
-  authenticateVaultRequest,
-  jsonError,
-  jsonOk,
-} from "@/lib/vault/ownership";
-import {
-  renameDocument,
-  softDeleteDocument,
-} from "@/lib/vault/documents";
+  createRoute,
+  invalidInput,
+  RATE_LIMITS,
+  upstreamFailure,
+} from "@/lib/api";
+import { uuidParams } from "@/lib/api/schemas";
+import { logError } from "@/lib/logger";
+import { renameDocument, softDeleteDocument } from "@/lib/vault/documents";
+import { jsonOk } from "@/lib/response";
+import type { OwnedDocument } from "@/types/vault";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface PatchBody {
-  name?: unknown;
-}
+const patchSchema = z.object({
+  name: z.string().trim().min(1, "name is required"),
+});
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  const auth = await authenticateVaultRequest();
-  if (!auth.ok) return jsonError(auth.error, auth.status);
+/** PATCH /api/documents/[id] — rename. */
+export const PATCH = createRoute({
+  params: uuidParams,
+  body: patchSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ supabase, userId, params, body }) => {
+    const owned = await assertDocumentOwner<OwnedDocument>(
+      supabase,
+      params.id,
+      userId
+    );
 
-  const { id } = await params;
-  const owned = await assertDocumentOwner(id, auth.userId);
-  if (!owned.ok) return jsonError(owned.error, owned.status);
+    const result = await renameDocument({
+      documentId: owned.id,
+      userId,
+      rawName: body.name,
+    });
 
-  let raw: PatchBody;
-  try {
-    raw = (await req.json()) as PatchBody;
-  } catch {
-    return jsonError("Invalid JSON body", 400);
-  }
+    if (!result.ok || !result.document) {
+      // renameDocument reports its own user-facing reason (name taken,
+      // invalid characters); it never surfaces internals.
+      throw invalidInput(result.error ?? "Rename failed");
+    }
 
-  const result = await renameDocument({
-    documentId: owned.document.id,
-    userId: auth.userId,
-    rawName: raw.name,
-  });
+    return jsonOk({ document: result.document });
+  },
+});
 
-  if (!result.ok || !result.document) {
-    return jsonError(result.error ?? "Rename failed", 400);
-  }
+/** DELETE /api/documents/[id] — soft delete. */
+export const DELETE = createRoute({
+  params: uuidParams,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ supabase, userId, params }) => {
+    const owned = await assertDocumentOwner<OwnedDocument>(
+      supabase,
+      params.id,
+      userId
+    );
 
-  return jsonOk({ document: result.document });
-}
+    const result = await softDeleteDocument({
+      documentId: owned.id,
+      userId,
+    });
 
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  const auth = await authenticateVaultRequest();
-  if (!auth.ok) return jsonError(auth.error, auth.status);
+    if (!result.ok || !result.deleted) {
+      logError("documents:delete", new Error(result.error ?? "delete failed"));
+      throw upstreamFailure("Could not delete the document. Please try again.");
+    }
 
-  const { id } = await params;
-  const owned = await assertDocumentOwner(id, auth.userId);
-  if (!owned.ok) return jsonError(owned.error, owned.status);
-
-  const result = await softDeleteDocument({
-    documentId: owned.document.id,
-    userId: auth.userId,
-  });
-
-  if (!result.ok || !result.deleted) {
-    return jsonError(result.error ?? "Delete failed", 500);
-  }
-
-  return jsonOk({
-    deleted: result.deleted,
-    storageRemoved: false,
-    note: "Soft delete scheduled. Storage and AI cache cleanup runs on schedule.",
-  });
-}
+    return jsonOk({
+      deleted: result.deleted,
+      storageRemoved: false,
+      note: "Soft delete scheduled. Storage and AI cache cleanup runs on schedule.",
+    });
+  },
+});

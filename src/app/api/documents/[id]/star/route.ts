@@ -1,50 +1,49 @@
-import { NextRequest } from "next/server";
+import { z } from "zod";
 
 import {
   assertDocumentOwner,
-  authenticateVaultRequest,
-  jsonError,
-  jsonOk,
-} from "@/lib/vault/ownership";
+  createRoute,
+  RATE_LIMITS,
+  upstreamFailure,
+} from "@/lib/api";
+import { uuidParams } from "@/lib/api/schemas";
+import { logError } from "@/lib/logger";
 import { toggleStar } from "@/lib/vault/documents";
+import { jsonOk } from "@/lib/response";
+import type { OwnedDocument } from "@/types/vault";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-interface StarBody {
-  is_starred?: unknown;
-}
+// Omitting is_starred toggles the current value; supplying it sets that state
+// explicitly. The client posts {} and relies on the toggle behaviour.
+const bodySchema = z.object({
+  is_starred: z.boolean().optional(),
+});
 
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-): Promise<Response> {
-  const auth = await authenticateVaultRequest();
-  if (!auth.ok) return jsonError(auth.error, auth.status);
+/** POST /api/documents/[id]/star */
+export const POST = createRoute({
+  params: uuidParams,
+  body: bodySchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ supabase, userId, params, body }) => {
+    const owned = await assertDocumentOwner<OwnedDocument>(
+      supabase,
+      params.id,
+      userId
+    );
 
-  const { id } = await params;
-  const owned = await assertDocumentOwner(id, auth.userId);
-  if (!owned.ok) return jsonError(owned.error, owned.status);
+    const result = await toggleStar({
+      documentId: owned.id,
+      userId,
+      desiredState: body.is_starred,
+    });
 
-  let desiredState: boolean | undefined;
-  try {
-    const raw = (await req.json()) as StarBody;
-    if (typeof raw.is_starred === "boolean") {
-      desiredState = raw.is_starred;
+    if (!result.ok || typeof result.is_starred !== "boolean") {
+      logError("documents:star", new Error(result.error ?? "star failed"));
+      throw upstreamFailure("Could not update the star. Please try again.");
     }
-  } catch {
-    desiredState = undefined;
-  }
 
-  const result = await toggleStar({
-    documentId: owned.document.id,
-    userId: auth.userId,
-    desiredState,
-  });
-
-  if (!result.ok || typeof result.is_starred !== "boolean") {
-    return jsonError(result.error ?? "Star update failed", 500);
-  }
-
-  return jsonOk({ is_starred: result.is_starred });
-}
+    return jsonOk({ is_starred: result.is_starred });
+  },
+});
