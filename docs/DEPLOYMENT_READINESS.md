@@ -110,8 +110,8 @@ on it.**
 
 ### Before you start — two structural issues
 
-Both are verified by inspection of `supabase/migrations/`, and both affect the
-`migration repair` procedure.
+Both are **STATICALLY VERIFIED** by inspection of `supabase/migrations/`, and
+both affect the `migration repair` procedure.
 
 **Duplicate version prefixes.** Supabase identifies a migration by the version
 prefix, and two are used twice:
@@ -289,9 +289,16 @@ The suite reads these from the process environment. If your shell does not load
 | Test files | 5 passed, 1 skipped | 6 passed |
 | Tests | 64 passed, 121 skipped | **185 passed, 0 skipped** |
 
-Both figures are verified — the skipped state was observed in this environment;
-121 is the count the suite generates from 22 owned tables plus the profiles,
-community-papers, shared-reference and anonymous-access groups.
+**VERIFIED** — the without-credentials column. That exact output was observed in
+this environment.
+
+**INFERRED** — the with-credentials column. The suite has never been executed
+against a database. 121 is the number of test cases the suite *generates* (22
+owned tables × 5 assertions, plus the profiles, community-papers,
+shared-reference and anonymous-access groups), so 185 is the count that will
+*run*. Whether they all **pass** is exactly what has not been established — a
+failure there is a real finding about the policies, not a problem with this
+figure.
 
 Without credentials the suite prints a warning naming the missing variables and
 skips rather than failing, so CI stays green until the project exists.
@@ -411,5 +418,5 @@ The deployment environment **does not yet exist**. Blocking items, in order:
 3. Migrations applied via Path A or B
 4. Test project provisioned and `npm test` reporting 185 passed
 
-Until step 4 reports 185 passed, authorization is verified by review and
-reasoning only — never by execution.
+Until step 4 reports 185 passed, authorization is **STATICALLY VERIFIED** only —
+established by reading policies and code, never by execution.

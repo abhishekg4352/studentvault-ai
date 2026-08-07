@@ -33,6 +33,30 @@ Vitest covers pure logic only — there are no component, E2E, or **RLS policy**
 tests yet. Since RLS is the sole authorization layer, never treat a green suite as
 evidence that authorization works. See `docs/TESTING.md`.
 
+## Verification levels
+
+Every engineering statement belongs to exactly one of these. **Never present the
+lower three as VERIFIED.**
+
+| Level | Means |
+|---|---|
+| **VERIFIED** | Executed and observed. Runtime evidence exists. |
+| **STATICALLY VERIFIED** | Confirmed by reading source, schema, or dependencies. Not executed. |
+| **INFERRED** | A logical conclusion. Not directly observed. |
+| **UNVERIFIED** | Cannot currently be tested — needs infrastructure, credentials, or a runtime. |
+
+A clean typecheck, lint, test run or build is **VERIFIED** — those were executed.
+Reading a policy and concluding it is correct is **STATICALLY VERIFIED**. A test
+count the suite would produce if it ran is **INFERRED**. Anything needing a
+database that does not exist yet is **UNVERIFIED**.
+
+The distinction matters most exactly where it is most tempting to blur:
+authorization in this project is enforced entirely by RLS, and until the RLS
+suite has actually run, its correctness is STATICALLY VERIFIED — never VERIFIED.
+
+State the level whenever a claim could reasonably be mistaken for something
+stronger. Do not label the obvious ("VERIFIED: the file exists").
+
 ## Product decisions vs engineering decisions
 
 **Never silently introduce a product constraint.** Maximum uploads, chat
