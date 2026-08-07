@@ -139,13 +139,21 @@ enumerable.
 | `/api/papers/generate` | POST | Generate a practice paper |
 | `/api/roles/info` | GET | Role/education-level metadata |
 
-### Debug — dev only
+### Debug — the only routes exempt from `createRoute`
 
 `/api/debug/omni-ping` · `/api/debug/quiz-test` · `/api/debug/quiz/[id]` ·
 `/api/test-groq`
 
-All return **403** when `NODE_ENV === "production"`. Any new diagnostic route must
-carry the same guard and must never spend AI credits while unauthenticated.
+**These four are deliberate, documented exceptions.** `createRoute` always
+authenticates, and these are diagnostics that must be callable without a
+session while debugging locally. Wrapping them would defeat their purpose.
+
+The exemption is safe only because each returns **403 when
+`NODE_ENV === "production"`**, so none is reachable in a deployed environment.
+
+Any new diagnostic route must carry the same guard and must never spend AI
+credits while unauthenticated. **Every other authenticated route uses
+`createRoute` — 36 of 40.**
 
 ## Streaming (SSE)
 
