@@ -2,10 +2,110 @@
 
 All notable changes to StudentVault AI are documented here.
 
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this
-project has not yet cut a versioned release.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+Nothing yet.
+
+## [0.2.0] — Platform Hardening
+
+First tagged release. No user-facing features; this release is foundation
+work. See [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) and
+[docs/MIGRATION_NOTES.md](docs/MIGRATION_NOTES.md).
+
+### Breaking
+
+- **`/api/documents/*` response shape** changed from `{ ok, ...data }` to the
+  standard `{ ok, data }`. Both consumers were migrated in the same commit and
+  no external integrations exist, so no action is required by callers inside
+  this repository.
+
+### Added
+
+- **API pipeline.** All 36 eligible routes run through `createRoute`, which
+  applies authentication, rate limiting, zod validation and error handling.
+  There is no `auth: false` option, so a route cannot silently ship
+  unauthenticated; the four `/api/debug/*` diagnostics are documented
+  exceptions that return 403 in production.
+- **Rate limiting** on every route, with all 10 paid AI endpoints on the tight
+  bucket. Behind a `RateLimitStore` interface; the default store is in-memory
+  and therefore per-instance.
+- **Ownership layer** — `assertOwner`, `assertDocumentOwner`,
+  `assertOwnedDocument`, `assertResourceAccess`, `assertResourceOwner`.
+  Access and ownership are deliberately distinct.
+- **Domain services** — `canComment`, `canAccessResource`, `prepareTranscript`.
+  Business rules moved out of route handlers so REST, server actions and future
+  jobs enforce them identically.
+- **Product limits** in `src/config/product-limits.ts`, tier-aware, with
+  `resolveProductLimits(context)` as the policy-engine seam.
+- **Conversation windowing** — long conversations are trimmed rather than
+  rejected, with dropped turns summarised into a memory block and the user
+  always notified.
+- **121 gated RLS tests** across 22 tables, plus 64 passing unit tests.
+- **Documentation** — architecture snapshot, ER diagram, engineering metrics,
+  security summary, known issues, migration notes, product limits, and the
+  Sprint Alpha/Beta reviews.
+
+### Fixed
+
+- **Quiz results were never persisted.** The route wrote an `action` value the
+  CHECK constraint forbade, with an `ON CONFLICT` target matching no unique
+  constraint. Both errors were swallowed, so students saw scores while quiz
+  history stayed empty.
+- **Every workspace delete reported success regardless of outcome.** Postgres
+  reports no error when a DELETE matches nothing, so all four endpoints
+  returned `true` and their "not found" branches were unreachable — optimistic
+  UI dropped items that still existed.
+- **Workspace progress accepted out-of-range values**, writing a
+  `confidenceScore` of `-5` or `10000` straight to the database.
+- **`/api/workspace/[id]`** generated summaries, notes, questions and flashcards
+  with no rate limit.
+- **`Retry-After` was silently dropped on 429 responses.**
+
+### Security
+
+- **`profiles` email exposure closed.** A `USING (true)` SELECT policy let any
+  authenticated account read every user's email, name and institution.
+- Provider errors are no longer returned to clients; nine routes surfaced raw
+  upstream messages that can carry endpoints and quota details.
+- **404 replaces 403** for resources the caller cannot reach, so ids are not
+  enumerable.
+- **Prompt boundary hardening** — the user-controlled document name was
+  interpolated into the prompt delimiter, so a crafted filename could escape it.
+  Shared resources place another user's filename into the reader's prompt.
+- SSRF guard on `/api/vault/links` moved into the schema; `/api/chat/provider`
+  now requires authentication; `/api/test-groq` gated to non-production.
+- Unbounded inputs bounded: multi-document prompts, chat transcripts, and note,
+  comment and annotation bodies.
+
+### Performance
+
+- Three composite indexes matching real query paths.
+- Parallelised independent reads in multi-document chat and view tracking.
+- Removed a redundant round trip in session deletion.
+
+### Removed
+
+- ~2,100 lines of superseded implementations (legacy dashboard cards, vault list
+  UI, workspace tabs, a duplicate chat container in the API folder).
+  Incomplete features were deliberately retained — see
+  [docs/FUTURE_INTEGRATION.md](docs/FUTURE_INTEGRATION.md).
+- Four inlined Supabase clients and two competing `jsonOk` implementations.
+
+### Known issues
+
+Two need a product decision: the upload size inconsistency (app permits 200 MB,
+bucket caps at 100 MB) and the absence of minor/consent state. The RLS suite
+has not yet been executed against a database. Full list in
+[docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
+
+---
+
+## Pre-0.2.0 detail
+
+Retained for reference; all of the following is included in 0.2.0.
 
 ### Added
 
@@ -91,9 +191,17 @@ project has not yet cut a versioned release.
 - `_desktop-env-backup/` (which contains a copy of `.env.local`) and
   `.codex-next-dev*.log` are now gitignored.
 
-### Known issues
+### Known issues at the time
+
+Superseded by the 0.2.0 list above; retained to show what was outstanding
+mid-sprint.
 
 - `student_profile` is a mutable snapshot with no history, and records no date of
-  birth or consent state. See `docs/SECURITY.md` and `docs/ROADMAP.md`.
-- Two workspace implementations coexist; the legacy one is not yet removed.
-- No automated test suite. See `docs/TESTING.md`.
+  birth or consent state — **still open**, see
+  [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
+- ~~Two workspace implementations coexist~~ — resolved in Sprint Alpha: the
+  legacy directory turned out to be a live dependency of `workspace-v2`, not a
+  parallel implementation, so only the six genuinely unreachable files were
+  removed.
+- ~~No automated test suite~~ — resolved: Vitest with 64 passing tests and 121
+  gated RLS tests.
