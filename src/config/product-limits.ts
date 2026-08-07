@@ -46,6 +46,13 @@ export interface ProductLimits {
      */
     maxDocuments: number;
   };
+  upload: {
+    /**
+     * Largest single upload. Sized for the video and audio the vault accepts,
+     * not just documents.
+     */
+    maxFileBytes: number;
+  };
 }
 
 /**
@@ -60,6 +67,9 @@ const BASE_LIMITS: ProductLimits = {
     maxContextMessages: 50,
   },
   multiDocumentChat: { maxDocuments: 20 },
+  // Unchanged from the value previously hardcoded in /api/upload — moved here
+  // rather than re-decided.
+  upload: { maxFileBytes: 200 * 1024 * 1024 },
 };
 
 /**
@@ -92,6 +102,7 @@ function mergeLimits(
       ...base.multiDocumentChat,
       ...override.multiDocumentChat,
     },
+    upload: { ...base.upload, ...override.upload },
   };
 }
 

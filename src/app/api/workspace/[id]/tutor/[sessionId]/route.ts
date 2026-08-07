@@ -1,127 +1,80 @@
-import { NextRequest } from "next/server";
+import { z } from "zod";
 
-import { ACTIVE_TUTOR_MODES, type TutorModeId } from "@/lib/tutor/constants";
-import {
-  deleteSession,
-  getSession,
-  patchSession,
-} from "@/lib/tutor/engine";
-import { getTutorUserId } from "@/lib/tutor/route-auth";
+import { createRoute, notFound, RATE_LIMITS } from "@/lib/api";
+import { ACTIVE_TUTOR_MODES, TUTOR_LIMITS } from "@/lib/tutor/constants";
+import { deleteSession, getSession, patchSession } from "@/lib/tutor/engine";
+import { jsonOk } from "@/lib/response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function jsonError(message: string, status: number): Response {
-  return new Response(JSON.stringify({ ok: false, error: message }), {
-    status,
-    headers: { "Content-Type": "application/json" },
+const paramsSchema = z.object({
+  id: z.string().uuid(),
+  sessionId: z.string().uuid(),
+});
+
+const patchSchema = z
+  .object({
+    // Mirrors the tutor_sessions_title_length CHECK constraint, so an
+    // over-long title fails validation rather than the database.
+    title: z.string().min(1).max(TUTOR_LIMITS.titleMax).optional(),
+    mode: z
+      .enum(ACTIVE_TUTOR_MODES as unknown as [string, ...string[]])
+      .optional(),
+    resolveMisconceptionId: z.string().optional(),
+  })
+  .refine((b) => Object.keys(b).length > 0, {
+    message: "at least one field must be provided",
   });
-}
 
-function isTutorMode(value: unknown): value is TutorModeId {
-  return (
-    typeof value === "string" &&
-    (ACTIVE_TUTOR_MODES as readonly string[]).includes(value)
-  );
-}
+/**
+ * Session ownership is enforced by RLS in the tutor session store — another
+ * user's session does not resolve — and the explicit userId comparison below
+ * keeps that requirement visible rather than implied.
+ */
 
-interface TutorRouteParams {
-  id: string;
-  sessionId: string;
-}
+/** GET /api/workspace/[id]/tutor/[sessionId] */
+export const GET = createRoute({
+  params: paramsSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params }) => {
+    const session = await getSession(params.sessionId);
+    if (!session || session.userId !== userId) throw notFound("Session not found");
+    return jsonOk({ session });
+  },
+});
 
-/** GET /api/workspace/[id]/tutor/[sessionId] — load a session */
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<TutorRouteParams> }
-): Promise<Response> {
-  const { sessionId } = await params;
-  if (!sessionId) return jsonError("Missing session id", 400);
+/** PATCH /api/workspace/[id]/tutor/[sessionId] — title, mode, or resolve a misconception. */
+export const PATCH = createRoute({
+  params: paramsSchema,
+  body: patchSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params, body }) => {
+    const existing = await getSession(params.sessionId);
+    if (!existing || existing.userId !== userId) throw notFound("Session not found");
 
-  const userId = await getTutorUserId();
-  if (!userId) return jsonError("Unauthorized", 401);
+    const session = await patchSession(params.sessionId, {
+      title: body.title,
+      mode: body.mode as (typeof ACTIVE_TUTOR_MODES)[number] | undefined,
+      resolveMisconceptionId: body.resolveMisconceptionId,
+    });
 
-  const session = await getSession(sessionId);
-  if (!session) return jsonError("Session not found", 404);
+    if (!session) throw notFound("Session not found");
+    return jsonOk({ session });
+  },
+});
 
-  return new Response(JSON.stringify({ ok: true, session }), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
-}
+/** DELETE /api/workspace/[id]/tutor/[sessionId] */
+export const DELETE = createRoute({
+  params: paramsSchema,
+  rateLimit: RATE_LIMITS.standard,
+  handler: async ({ userId, params }) => {
+    const existing = await getSession(params.sessionId);
+    if (!existing || existing.userId !== userId) throw notFound("Session not found");
 
-/** PATCH /api/workspace/[id]/tutor/[sessionId] — update title, mode, or resolve a misconception */
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<TutorRouteParams> }
-): Promise<Response> {
-  const { sessionId } = await params;
-  if (!sessionId) return jsonError("Missing session id", 400);
+    const ok = await deleteSession(params.sessionId);
+    if (!ok) throw notFound("Session not found");
 
-  const userId = await getTutorUserId();
-  if (!userId) return jsonError("Unauthorized", 401);
-
-  let rawBody: unknown;
-  try {
-    rawBody = await req.json();
-  } catch {
-    return jsonError("Invalid JSON body", 400);
-  }
-
-  const body = (rawBody ?? {}) as Record<string, unknown>;
-
-  const patch: {
-    title?: string;
-    mode?: TutorModeId;
-    resolveMisconceptionId?: string;
-  } = {};
-
-  if (body.title !== undefined) {
-    if (typeof body.title !== "string") {
-      return jsonError("title must be a string", 400);
-    }
-    patch.title = body.title;
-  }
-
-  if (body.mode !== undefined) {
-    if (!isTutorMode(body.mode)) {
-      return jsonError("Invalid tutor mode", 400);
-    }
-    patch.mode = body.mode;
-  }
-
-  if (body.resolveMisconceptionId !== undefined) {
-    if (typeof body.resolveMisconceptionId !== "string") {
-      return jsonError("resolveMisconceptionId must be a string", 400);
-    }
-    patch.resolveMisconceptionId = body.resolveMisconceptionId;
-  }
-
-  const session = await patchSession(sessionId, patch);
-  if (!session) return jsonError("Session not found", 404);
-
-  return new Response(JSON.stringify({ ok: true, session }), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-/** DELETE /api/workspace/[id]/tutor/[sessionId] — delete a session */
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<TutorRouteParams> }
-): Promise<Response> {
-  const { sessionId } = await params;
-  if (!sessionId) return jsonError("Missing session id", 400);
-
-  const userId = await getTutorUserId();
-  if (!userId) return jsonError("Unauthorized", 401);
-
-  const ok = await deleteSession(sessionId);
-  if (!ok) return jsonError("Session not found", 404);
-
-  return new Response(JSON.stringify({ ok: true }), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
-}
+    return jsonOk({ deleted: true });
+  },
+});

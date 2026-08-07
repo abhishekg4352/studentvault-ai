@@ -1,8 +1,7 @@
-import { createClient } from "@/lib/supabase/server";
-import { NextRequest } from "next/server";
+import { createRoute, invalidInput, RATE_LIMITS, upstreamFailure } from "@/lib/api";
 import { validateDocumentName } from "@/lib/vault/validation";
 import { logError } from "@/lib/logger";
-import { jsonError, jsonOk } from "@/lib/response";
+import { jsonOk } from "@/lib/response";
 import { createFileResource } from "@/lib/library/resources";
 import { resourceTypeFromFile } from "@/lib/library/links";
 
@@ -124,31 +123,28 @@ function isSupportedMime(mime: string): boolean {
   return false;
 }
 
-export async function POST(request: NextRequest) {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return jsonError("Unauthorized", 401);
-    }
-
-    const formData = await request.formData();
+/**
+ * POST /api/upload — store a file in the vault and index it in Smart Vault.
+ *
+ * Takes multipart form data rather than JSON, so it declares no body schema;
+ * the form is parsed and checked inside the handler.
+ */
+export const POST = createRoute({
+  rateLimit: RATE_LIMITS.upload,
+  handler: async ({ req, supabase, userId, limits }) => {
+    const formData = await req.formData();
     const file = formData.get("file") as File | null;
     const title = (formData.get("title") as string) || file?.name || "Untitled";
     const description = formData.get("description") as string | null;
     const course = formData.get("course") as string | null;
 
     if (!file || file.size === 0) {
-      return jsonError("No file provided or file is empty", 400);
+      throw invalidInput("No file provided or file is empty");
     }
 
-    const maxSize = 200 * 1024 * 1024; // 200 MB (video/audio allowance)
-    if (file.size > maxSize) {
-      return jsonError("File too large (max 200 MB)", 400);
+    if (file.size > limits.upload.maxFileBytes) {
+      const mb = Math.round(limits.upload.maxFileBytes / (1024 * 1024));
+      throw invalidInput(`File too large (max ${mb} MB)`);
     }
 
     // Infer MIME type from extension when browser doesn't provide one
@@ -161,9 +157,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (!resolvedType || !isSupportedMime(resolvedType)) {
-      return jsonError(
-        "Unsupported file type. Supported: PDF, PPT, DOCX, TXT/MD, images, video, audio, ZIP and code files.",
-        400
+      throw invalidInput(
+        "Unsupported file type. Supported: PDF, PPT, DOCX, TXT/MD, images, video, audio, ZIP and code files."
       );
     }
 
@@ -171,7 +166,7 @@ export async function POST(request: NextRequest) {
     // Validate and sanitize filename before using in storage path
     const nameValidation = validateDocumentName(file.name);
     const safeName = nameValidation.ok ? nameValidation.trimmed : `document-${docId}`;
-    const storagePath = `${user.id}/${docId}/${safeName}`;
+    const storagePath = `${userId}/${docId}/${safeName}`;
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = new Uint8Array(arrayBuffer);
@@ -184,12 +179,13 @@ export async function POST(request: NextRequest) {
       });
 
     if (uploadError) {
-      return jsonError("Failed to upload file to storage", 500);
+      logError("upload:storage", uploadError);
+      throw upstreamFailure("Could not store the file. Please try again.");
     }
 
     const { error: dbError } = await supabase.from("documents").insert({
       id: docId,
-      owner_id: user.id,
+      owner_id: userId,
       title,
       description,
       course,
@@ -200,14 +196,15 @@ export async function POST(request: NextRequest) {
     });
 
     if (dbError) {
-      logError("Upload.DB", dbError);
+      // Remove the stored object so a failed insert does not orphan a file.
+      logError("upload:db", dbError);
       await supabase.storage.from("vault").remove([storagePath]);
-      return jsonError("Upload failed. Please try again.", 500);
+      throw upstreamFailure("Upload failed. Please try again.");
     }
 
     // Smart Vault: create the library resource linked to the document.
     const resource = await createFileResource({
-      ownerId: user.id,
+      ownerId: userId,
       title,
       description,
       documentId: docId,
@@ -221,17 +218,17 @@ export async function POST(request: NextRequest) {
     if (!resource) {
       // The document is stored but the library row failed — surface it so the
       // client can retry rather than silently losing the resource.
-      logError("Upload.Resource", "createFileResource returned null");
-      return jsonError("File uploaded but failed to index in Smart Vault", 500);
+      logError("upload:resource", "createFileResource returned null");
+      throw upstreamFailure("File uploaded but failed to index in Smart Vault");
     }
 
-    return jsonOk({
-      documentId: docId,
-      resourceId: resource.id,
-      aiStatus: resource.ai_status,
-    });
-  } catch (error) {
-    logError("Upload", error);
-    return jsonError("Internal server error", 500);
-  }
-}
+    return jsonOk(
+      {
+        documentId: docId,
+        resourceId: resource.id,
+        aiStatus: resource.ai_status,
+      },
+      { status: 201 }
+    );
+  },
+});

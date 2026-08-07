@@ -1,5 +1,6 @@
-import { NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+
+import { createRoute, RATE_LIMITS, upstreamFailure } from "@/lib/api";
 import { getProvider } from "@/lib/ai/providers";
 import { parseJsonObjectFromModel } from "@/lib/ai/json";
 import { coerceStringArray } from "@/lib/utils";
@@ -8,7 +9,13 @@ import {
   buildRoleInfoUserPrompt,
 } from "@/lib/ai/prompts/roles";
 import type { RoleInfo } from "@/types/roles";
-import { jsonError, jsonOk } from "@/lib/response";
+import { logError } from "@/lib/logger";
+import { jsonOk } from "@/lib/response";
+
+const bodySchema = z.object({
+  role: z.string().trim().min(1, "role is required").max(80),
+  stage: z.string().trim().max(40).default(""),
+});
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,58 +42,54 @@ function normalizeRoleInfo(raw: string): RoleInfo {
   return info;
 }
 
-export async function POST(req: NextRequest): Promise<Response> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return jsonError("Unauthorized", 401);
+/**
+ * POST /api/roles/info — AI-generated career role information.
+ *
+ * Cached in process, so the cache is per-instance: a hit avoids the model call
+ * on that instance only. Good enough for a lookup keyed on a small set of
+ * roles, and the AI rate limit bounds the miss path.
+ */
+export const POST = createRoute({
+  body: bodySchema,
+  rateLimit: RATE_LIMITS.ai,
+  handler: async ({ body }) => {
+    const { role, stage } = body;
 
-  let body: { role?: unknown; stage?: unknown };
-  try {
-    body = (await req.json()) as typeof body;
-  } catch {
-    return jsonError("Invalid JSON body");
-  }
-
-  const role = typeof body.role === "string" ? body.role.trim().slice(0, 80) : "";
-  const stage = typeof body.stage === "string" ? body.stage.trim().slice(0, 40) : "";
-  if (!role) return jsonError("role is required");
-
-  const cacheKey = `${role}|${stage}`.toLowerCase();
-  const hit = cache.get(cacheKey);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
-    return jsonOk({ info: hit.info, cached: true });
-  }
-
-  let raw = "";
-  try {
-    const provider = await getProvider();
-    const userPrompt = buildRoleInfoUserPrompt({ role, stage });
-    for await (const delta of provider.chat(
-      [{ role: "user", content: userPrompt }],
-      { system: ROLE_INFO_SYSTEM_PROMPT, temperature: 0.4, format: "json" }
-    )) {
-      raw += delta;
+    const cacheKey = `${role}|${stage}`.toLowerCase();
+    const hit = cache.get(cacheKey);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+      return jsonOk({ info: hit.info, cached: true }, { meta: { cached: true } });
     }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to call AI provider";
-    return jsonError(msg, 502);
-  }
 
-  let info: RoleInfo;
-  try {
-    info = normalizeRoleInfo(raw);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to parse AI response";
-    return jsonError(msg, 502);
-  }
+    let raw = "";
+    try {
+      const provider = await getProvider();
+      const userPrompt = buildRoleInfoUserPrompt({ role, stage });
+      for await (const delta of provider.chat(
+        [{ role: "user", content: userPrompt }],
+        { system: ROLE_INFO_SYSTEM_PROMPT, temperature: 0.4, format: "json" }
+      )) {
+        raw += delta;
+      }
+    } catch (err) {
+      logError("roles/info:provider", err);
+      throw upstreamFailure("Could not reach the AI provider. Please try again.");
+    }
 
-  cache.set(cacheKey, { at: Date.now(), info });
-  if (cache.size > MAX_CACHE_ENTRIES) {
-    const oldestKey = cache.keys().next().value;
-    if (oldestKey) cache.delete(oldestKey);
-  }
+    let info: RoleInfo;
+    try {
+      info = normalizeRoleInfo(raw);
+    } catch (err) {
+      logError("roles/info:parse", err);
+      throw upstreamFailure("The AI returned unusable role data. Please try again.");
+    }
 
-  return jsonOk({ info, cached: false });
-}
+    cache.set(cacheKey, { at: Date.now(), info });
+    if (cache.size > MAX_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey) cache.delete(oldestKey);
+    }
+
+    return jsonOk({ info, cached: false }, { meta: { cached: false } });
+  },
+});
