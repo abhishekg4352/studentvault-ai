@@ -1,5 +1,6 @@
 import { PapersHub } from "@/components/papers/papers-hub";
 import { createClient } from "@/lib/supabase/server";
+import { logError } from "@/lib/logger";
 import { purgeTrash } from "./actions";
 import type { PreviousPaper } from "@/lib/supabase/types";
 import type { SavedPaper } from "@/types/papers";
@@ -18,7 +19,7 @@ export default async function PapersPage() {
   await purgeTrash();
 
   // Private folders: only the current user's own uploads (not trashed).
-  const { data: papers } = (await supabase
+  const { data: papers, error: papersError } = (await supabase
     .from("previous_papers")
     .select("*")
     .eq("owner_id", user.id)
@@ -27,8 +28,11 @@ export default async function PapersPage() {
     data: PreviousPaper[] | null;
     error: unknown;
   };
+  if (papersError) {
+    logError("papers-page:previous_papers", papersError);
+  }
 
-  const { data: savedPapers } = (await supabase
+  const { data: savedPapers, error: savedPapersError } = (await supabase
     .from("generated_papers")
     .select("*")
     .eq("user_id", user.id)
@@ -37,8 +41,11 @@ export default async function PapersPage() {
     data: SavedPaper[] | null;
     error: unknown;
   };
+  if (savedPapersError) {
+    logError("papers-page:generated_papers", savedPapersError);
+  }
 
-  const { data: trashPapers } = (await supabase
+  const { data: trashPapers, error: trashPapersError } = (await supabase
     .from("previous_papers")
     .select("*")
     .eq("owner_id", user.id)
@@ -47,8 +54,11 @@ export default async function PapersPage() {
     data: PreviousPaper[] | null;
     error: unknown;
   };
+  if (trashPapersError) {
+    logError("papers-page:previous_papers:trash", trashPapersError);
+  }
 
-  const { data: trashSaved } = (await supabase
+  const { data: trashSaved, error: trashSavedError } = (await supabase
     .from("generated_papers")
     .select("*")
     .eq("user_id", user.id)
@@ -57,6 +67,9 @@ export default async function PapersPage() {
     data: SavedPaper[] | null;
     error: unknown;
   };
+  if (trashSavedError) {
+    logError("papers-page:generated_papers:trash", trashSavedError);
+  }
 
   return (
     <div className="space-y-6">

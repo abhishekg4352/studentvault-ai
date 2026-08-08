@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FolderPlus, Upload } from "lucide-react";
-import { uploadPaper } from "@/app/(app)/papers/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,24 +33,62 @@ export function PaperUploadForm({ subject = null }: PaperUploadFormProps) {
     setLoading(true);
     setError(null);
     setSuccess(false);
+
     formData.set("examType", examType);
-    if (subject) formData.set("subject", subject);
 
-    const result = await uploadPaper(formData);
-
-    if (result?.error) {
-      setError(result.error);
-    } else {
-      setSuccess(true);
-      (document.getElementById("paper-upload-form") as HTMLFormElement)?.reset();
-      setFreeSubject("");
-      router.refresh();
+    if (subject) {
+      formData.set("subject", subject);
     }
-    setLoading(false);
+
+    try {
+      const response = await fetch("/api/papers/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || result?.error) {
+        setError(result?.error ?? "Upload failed.");
+        return;
+      }
+
+      setSuccess(true);
+
+      const form = document.getElementById(
+        "paper-upload-form"
+      ) as HTMLFormElement | null;
+
+      form?.reset();
+
+      setFreeSubject("");
+      setExamType("midterm");
+
+      router.refresh();
+    } catch (error) {
+      console.error("Paper upload request failed:", error);
+
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Unable to upload paper."
+      );
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
-    <form id="paper-upload-form" action={handleSubmit} className="space-y-4">
+    <form
+      id="paper-upload-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+
+        const formData = new FormData(event.currentTarget);
+        void handleSubmit(formData);
+      }}
+      className="space-y-4"
+    >
       {error && (
         <div className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}

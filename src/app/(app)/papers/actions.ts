@@ -2,63 +2,172 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { sanitizeStorageFilename } from "@/lib/storage/filename";
 import type { GeneratedPaper, PaperGenerateMode } from "@/types/papers";
 
 export async function uploadPaper(formData: FormData) {
   const supabase = await createClient();
+
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
+
+  if (authError) {
+    console.error("[PAPERS] Auth error:", authError);
+    return { error: authError.message };
+  }
 
   if (!user) {
     return { error: "Not authenticated" };
   }
 
-  const file = formData.get("file") as File;
-  const title = formData.get("title") as string;
-  const subject = formData.get("subject") as string;
-  const courseCode = (formData.get("courseCode") as string) || null;
-  const examType = formData.get("examType") as string;
-  const year = formData.get("year") ? Number(formData.get("year")) : null;
-  const semester = (formData.get("semester") as string) || null;
+  const file = formData.get("file");
 
-  if (!file || !title || !subject || !examType) {
-    return { error: "Please fill in all required fields" };
+  const title = String(formData.get("title") ?? "").trim();
+  const subject = String(formData.get("subject") ?? "").trim();
+  const courseCode =
+    String(formData.get("courseCode") ?? "").trim() || null;
+  const examType = String(formData.get("examType") ?? "").trim();
+  const semester =
+    String(formData.get("semester") ?? "").trim() || null;
+
+  const yearValue = String(formData.get("year") ?? "").trim();
+  const year = yearValue ? Number(yearValue) : null;
+
+  if (!(file instanceof File)) {
+    return { error: "Please select a PDF file" };
+  }
+
+  if (file.size === 0) {
+    return { error: "The selected file is empty" };
+  }
+
+  if (!title) {
+    return { error: "Paper title is required" };
+  }
+
+  if (!subject) {
+    return { error: "Subject is required" };
+  }
+
+  if (!examType) {
+    return { error: "Exam type is required" };
+  }
+
+  if (year !== null && (!Number.isInteger(year) || year < 2000 || year > 2030)) {
+    return { error: "Please enter a valid year" };
   }
 
   const paperId = crypto.randomUUID();
-  const storagePath = `${user.id}/${paperId}/${file.name}`;
+
+  const safeFileName = sanitizeStorageFilename(
+    file.name,
+    `paper-${paperId}`
+  );
+
+  const storagePath = `${user.id}/${paperId}/${safeFileName}`;
+
+  console.log("[PAPERS] Starting upload:", {
+    userId: user.id,
+    paperId,
+    title,
+    subject,
+    storagePath,
+    size: file.size,
+    type: file.type,
+  });
+
+  // --------------------------------------------------
+  // 1. Upload file to Supabase Storage
+  // --------------------------------------------------
 
   const { error: uploadError } = await supabase.storage
     .from("papers")
-    .upload(storagePath, file, { upsert: false });
+    .upload(storagePath, file, {
+      upsert: false,
+      contentType: file.type || "application/pdf",
+    });
 
   if (uploadError) {
-    return { error: uploadError.message };
+    console.error("[PAPERS] Storage upload failed:", uploadError);
+
+    return {
+      error: `Storage upload failed: ${uploadError.message}`,
+    };
   }
 
-  const { error: dbError } = await supabase.from("previous_papers").insert({
-    id: paperId,
-    owner_id: user.id,
-    title,
-    subject,
-    course_code: courseCode,
-    exam_type: examType,
-    year,
-    semester,
-    storage_path: storagePath,
-    mime_type: file.type,
-    size_bytes: file.size,
-  });
+  console.log("[PAPERS] Storage upload successful");
+
+  // --------------------------------------------------
+  // 2. Insert database record
+  // --------------------------------------------------
+
+  const { data: insertedPaper, error: dbError } = await supabase
+    .from("previous_papers")
+    .insert({
+      id: paperId,
+      owner_id: user.id,
+      title,
+      subject,
+      course_code: courseCode,
+      exam_type: examType,
+      year,
+      semester,
+      storage_path: storagePath,
+      mime_type: file.type || "application/pdf",
+      size_bytes: file.size,
+    })
+    .select(
+      "id, owner_id, title, subject, course_code, exam_type, year, semester, storage_path, mime_type, size_bytes, download_count, deleted_at, created_at"
+    )
+    .single();
 
   if (dbError) {
-    await supabase.storage.from("papers").remove([storagePath]);
-    return { error: dbError.message };
+    console.error("[PAPERS] Database insert failed:", dbError);
+
+    // Remove orphaned storage file
+    const { error: cleanupError } = await supabase.storage
+      .from("papers")
+      .remove([storagePath]);
+
+    if (cleanupError) {
+      console.error(
+        "[PAPERS] Failed to clean up storage:",
+        cleanupError
+      );
+    }
+
+    return {
+      error: `Database insert failed: ${dbError.message}`,
+    };
   }
+
+  // --------------------------------------------------
+  // 3. Verify that Supabase actually returned the row
+  // --------------------------------------------------
+
+  if (!insertedPaper) {
+    console.error("[PAPERS] Insert returned no row");
+
+    await supabase.storage
+      .from("papers")
+      .remove([storagePath]);
+
+    return {
+      error: "Paper upload completed but the database did not return the inserted paper.",
+    };
+  }
+
+  console.log("[PAPERS] Database insert successful:", insertedPaper);
 
   revalidatePath("/papers");
   revalidatePath("/dashboard");
-  return { success: true };
+
+  return {
+    success: true,
+    paper: insertedPaper,
+  };
 }
 
 /** Soft-delete a paper → moves it to Trash (kept 7 days). */

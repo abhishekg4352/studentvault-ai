@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 import { logError } from "@/lib/logger";
+import { UPLOAD_ERROR_CODES, type UploadErrorCode } from "@/lib/upload/error-codes";
 import type { Resource } from "@/lib/supabase/types";
 import {
   normalizeResourceType,
@@ -39,10 +40,12 @@ import type {
  */
 function logResourceWriteFailure(
   context: string,
+  code: UploadErrorCode,
   error: { message?: string; code?: string; details?: string; hint?: string } | null,
   meta: Record<string, unknown>
 ): void {
   logError(context, error ?? new Error("no row returned and no error reported"), {
+    code,
     postgresCode: error?.code ?? null,
     details: error?.details ?? null,
     hint: error?.hint ?? null,
@@ -218,12 +221,17 @@ export async function createFileResource(input: CreateFileResourceInput): Promis
     .single<Resource>();
 
   if (error || !data) {
-    logResourceWriteFailure("library:createFileResource", error, {
-      ownerId: input.ownerId,
-      documentId: input.documentId ?? null,
-      resourceType,
-      hasStoragePath: !!input.storagePath,
-    });
+    logResourceWriteFailure(
+      "library:createFileResource",
+      UPLOAD_ERROR_CODES.RESOURCE_INSERT_FAILED,
+      error,
+      {
+        ownerId: input.ownerId,
+        documentId: input.documentId ?? null,
+        resourceType,
+        hasStoragePath: !!input.storagePath,
+      }
+    );
     return null;
   }
   return data;
@@ -256,10 +264,15 @@ export async function createLinkResource(input: CreateLinkResourceInput): Promis
     .single<Resource>();
 
   if (error || !data) {
-    logResourceWriteFailure("library:createLinkResource", error, {
-      ownerId: input.ownerId,
-      resourceType,
-    });
+    logResourceWriteFailure(
+      "library:createLinkResource",
+      UPLOAD_ERROR_CODES.RESOURCE_INSERT_FAILED,
+      error,
+      {
+        ownerId: input.ownerId,
+        resourceType,
+      }
+    );
     return null;
   }
   return data;

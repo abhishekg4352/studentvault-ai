@@ -16,6 +16,7 @@ import {
 } from "@/lib/library/resources";
 import { getStudentProfile } from "@/lib/profile/actions";
 import { tutorContext } from "@/lib/profile/profile";
+import { UPLOAD_ERROR_CODES } from "@/lib/upload/error-codes";
 import type { Resource } from "@/lib/supabase/types";
 import type { Json } from "@/lib/supabase/types";
 
@@ -52,16 +53,32 @@ async function loadResourceAndText(resource: Resource): Promise<{
 
     if (doc?.storage_path) {
       const mime = doc.mime_type ?? resource.mime_type;
+      const isDocx =
+        mime ===
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-      // Only text-extractable types get the full AI treatment.
-      if (mime === "application/pdf" || mime === "text/plain" || mime === "text/markdown") {
+      // Only text-extractable types get the full AI treatment. Legacy .doc
+      // (application/msword) and .pptx are not extracted — see the comment
+      // in lib/docx/extract.ts for why .doc specifically is out of scope.
+      if (
+        mime === "application/pdf" ||
+        mime === "text/plain" ||
+        mime === "text/markdown" ||
+        isDocx
+      ) {
         try {
           const { downloadPdfFromStorage } = await import("@/lib/pdf/storage");
-          const { extractTextFromPdf } = await import("@/lib/pdf/extract");
           const buffer = await downloadPdfFromStorage(doc.storage_path);
 
           if (mime === "application/pdf") {
+            const { extractTextFromPdf } = await import("@/lib/pdf/extract");
             const extracted = await extractTextFromPdf(buffer);
+            if (extracted.text.length >= 20) {
+              return { text: extracted.text, fileName: doc.title };
+            }
+          } else if (isDocx) {
+            const { extractTextFromDocx } = await import("@/lib/docx/extract");
+            const extracted = await extractTextFromDocx(buffer);
             if (extracted.text.length >= 20) {
               return { text: extracted.text, fileName: doc.title };
             }
@@ -72,7 +89,11 @@ async function loadResourceAndText(resource: Resource): Promise<{
             }
           }
         } catch (err) {
-          logError("Library.Analyze.Extract", err);
+          logError("Library.Analyze.Extract", err, {
+            code: UPLOAD_ERROR_CODES.FILE_EXTRACTION_FAILED,
+            mime,
+            storagePath: doc.storage_path,
+          });
         }
       }
     }
@@ -206,7 +227,10 @@ export async function analyzeResource(
 
     return { ok: true, status: "done" };
   } catch (err) {
-    logError("Library.Analyze", err);
+    logError("Library.Analyze", err, {
+      code: UPLOAD_ERROR_CODES.INDEXING_FAILED,
+      resourceId,
+    });
     const message = err instanceof Error ? err.message : "Analysis failed";
     await supabase
       .from("resources")

@@ -1,9 +1,10 @@
 import { createRoute, invalidInput, RATE_LIMITS, upstreamFailure } from "@/lib/api";
-import { validateDocumentName } from "@/lib/vault/validation";
+import { sanitizeStorageFilename } from "@/lib/storage/filename";
 import { logError } from "@/lib/logger";
 import { jsonOk } from "@/lib/response";
 import { createFileResource } from "@/lib/library/resources";
 import { resourceTypeFromFile } from "@/lib/library/links";
+import { UPLOAD_ERROR_CODES } from "@/lib/upload/error-codes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -163,9 +164,7 @@ export const POST = createRoute({
     }
 
     const docId = crypto.randomUUID();
-    // Validate and sanitize filename before using in storage path
-    const nameValidation = validateDocumentName(file.name);
-    const safeName = nameValidation.ok ? nameValidation.trimmed : `document-${docId}`;
+    const safeName = sanitizeStorageFilename(file.name, `document-${docId}`);
     const storagePath = `${userId}/${docId}/${safeName}`;
 
     const arrayBuffer = await file.arrayBuffer();
@@ -179,7 +178,10 @@ export const POST = createRoute({
       });
 
     if (uploadError) {
-      logError("upload:storage", uploadError);
+      logError("upload:storage", uploadError, {
+        code: UPLOAD_ERROR_CODES.STORAGE_UPLOAD_FAILED,
+        storagePath,
+      });
       throw upstreamFailure("Could not store the file. Please try again.");
     }
 
@@ -197,7 +199,10 @@ export const POST = createRoute({
 
     if (dbError) {
       // Remove the stored object so a failed insert does not orphan a file.
-      logError("upload:db", dbError);
+      logError("upload:db", dbError, {
+        code: UPLOAD_ERROR_CODES.DOCUMENT_INSERT_FAILED,
+        documentId: docId,
+      });
       await supabase.storage.from("vault").remove([storagePath]);
       throw upstreamFailure("Upload failed. Please try again.");
     }
@@ -216,9 +221,15 @@ export const POST = createRoute({
     });
 
     if (!resource) {
-      // The document is stored but the library row failed — surface it so the
-      // client can retry rather than silently losing the resource.
-      logError("upload:resource", "createFileResource returned null");
+      // The document is stored but the library row failed. The real cause
+      // (Postgres/PostgREST error code, details, hint) was already logged
+      // inside createFileResource() under UPLOAD_ERROR_CODES.RESOURCE_INSERT_FAILED
+      // — this entry just links it to the document so the two can be
+      // correlated from the documentId alone.
+      logError("upload:resource", "createFileResource returned null", {
+        code: UPLOAD_ERROR_CODES.RESOURCE_INSERT_FAILED,
+        documentId: docId,
+      });
       throw upstreamFailure("File uploaded but failed to index in Smart Vault");
     }
 
